@@ -33,6 +33,18 @@ def _config(*, api_key_env: str = "COURSE_API_KEY") -> OpenAICompatibleConfig:
     )
 
 
+def test_opt_in_replanning_selects_only_first_call():
+    """每步只执行一个动作，后续意图等待取得工具结果再由模型决定。"""
+    calls = [{"type": "function", "id": name, "function": {"name": name, "arguments": "{}"}}
+             for name in ("read_document", "propose_ticket")]
+    response = _ChatResponse.model_validate({"choices": [{"finish_reason": "tool_calls",
+                                             "message": {"role": "assistant", "tool_calls": calls}}]})
+    action = OpenAICompatibleProvider._parse_action(response, "first_then_replan")
+    assert action.tool_call.name == "read_document"
+    with pytest.raises(ValueError):
+        OpenAICompatibleProvider._parse_action(response)
+
+
 def _provider(
     monkeypatch: pytest.MonkeyPatch,
     handler,

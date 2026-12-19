@@ -10,6 +10,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     StrictBool,
     StrictInt,
     field_validator,
@@ -136,6 +137,8 @@ class Message(BaseModel):
     content: str
     tool_call: ToolCall | None = None
     tool_result: ToolResult | None = None
+    # 仅供工具协议回填。深拷贝保留，公开 JSON、Trace 和 repr 均不包含。
+    _reasoning: str | None = PrivateAttr(default=None)
 
     @model_validator(mode="after")
     def role_has_matching_payload(self) -> Message:
@@ -166,6 +169,7 @@ class ModelAction(BaseModel):
     tool_call: ToolCall | None = None
     final_answer: str | None = None
     assistant_content: str = ""
+    _reasoning: str | None = PrivateAttr(default=None)
 
     @model_validator(mode="after")
     def action_has_matching_payload(self) -> ModelAction:

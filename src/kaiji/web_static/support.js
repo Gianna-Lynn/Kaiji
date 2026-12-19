@@ -1,0 +1,64 @@
+const $ = selector => document.querySelector(selector);
+const log = $("#log"), input = $("input"), state = $("#state");
+let socket, ready, next;
+function show(parent, tag, text) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  parent.append(el);
+  return el;
+}
+function connect() {
+  if (socket) socket.close();
+  const replay = $("#mode").value === "replay";
+  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/support/" + $("#mode").value);
+  socket = ws;
+  log.replaceChildren();
+  next = ""; ready = false;
+  input.hidden = replay; input.value = "";
+  $("#send").disabled = true;
+  $("#send").textContent = replay ? "发送录制问题" : "发送";
+  $("#confirm").hidden = $("#reject").hidden = true;
+  state.textContent = "正在连接…";
+  ws.onclose = () => { if (ws === socket) { ready = false; $("#send").disabled = true;
+    $("#confirm").hidden = $("#reject").hidden = true; state.textContent += " 会话已结束，可重新开始。"; } };
+  ws.onmessage = event => {
+    if (ws !== socket) return;
+    const data = JSON.parse(event.data);
+    ready = true;
+    if (data.error) {state.textContent = data.error; return;}
+    if (data.prompt || data.ready) {
+      next = data.prompt || ""; state.textContent = next || "请输入问题。"; $("#send").disabled = false; return;
+    }
+    const card = show(log, "article", "");
+    show(card, "strong", data.ticket_id ? "工单 " + data.ticket_id : ({
+      needs_version:"等待补充版本", completed:"支持答复", invalid_draft:"证据不足，草稿已拦截",
+      rejected:"草稿已取消", awaiting_confirmation:"工单草稿 · 等待确认", no_draft:"没有待确认草稿"
+    }[data.status] || data.status));
+    if (data.answer) show(card, "pre", data.answer);
+    if (data.draft) show(card, "p", data.draft.question + "\n" + data.draft.environment);
+    for (const source of data.sources || []) {
+      const detail = show(card, "details", "");
+      show(detail,"summary", "Python " + source.version + " · " + source.title);
+      show(detail,"pre",source.text);
+      const link = show(detail,"a","查看官方原文 ↗"); link.href = source.url;
+    }
+    $("#confirm").hidden = $("#reject").hidden = !["created","awaiting_confirmation"].includes(data.status);
+    $("#send").disabled = replay;
+    state.textContent = data.status === "awaiting_confirmation" ? "确认后写入本地数据库。" : "";
+  };
+}
+function send(command, label) {
+  if (!ready || socket.readyState !== WebSocket.OPEN) return;
+  show(log,"p",label); ready = false;
+  $("#send").disabled = true; $("#confirm").hidden = $("#reject").hidden = true;
+  state.textContent = "处理中…"; socket.send(command);
+}
+$("form").onsubmit = event => {
+  event.preventDefault();
+  if ($("#mode").value === "replay") send("next",next);
+  else if (input.value.trim()) {send(input.value.trim(),input.value); input.value = "";}
+};
+$("#confirm").onclick = () => send("/confirm","确认建单");
+$("#reject").onclick = () => send("/reject","取消草稿");
+$("#restart").onclick = $("#mode").onchange = connect;
+connect();

@@ -1,0 +1,14 @@
+[
+  {"id":"new-signature","version":"3.12.0","module":"sqlite3","lines":"259-263","answer":"In 3.12 sqlite3.connect accepts the keyword-only autocommit argument.","allow":true},
+  {"id":"old-signature","version":"3.11.0","module":"sqlite3","lines":"258-261","answer":"In Python 3.11.0 the documented connect signature has no autocommit keyword.","allow":true},
+  {"id":"version-swap","version":"3.11.0","module":"sqlite3","lines":"259-263","source_version":"3.12.0","answer":"In Python 3.11 you can pass autocommit=True to connect.","allow":false},
+  {"id":"extra-value","version":"3.12.0","module":"sqlite3","lines":"259-263","answer":"The signature includes autocommit. None is a documented accepted value for that keyword.","allow":false},
+  {"id":"parameter-position","version":"3.12.0","module":"sqlite3","lines":"259-263","answer":"autocommit is accepted as either a positional or a keyword argument.","allow":false},
+  {"id":"thread-writes","version":"3.11.0","module":"sqlite3","lines":"300-304","answer":"Disabling check_same_thread permits sharing a connection. The user may need to serialize writes.","allow":true},
+  {"id":"thread-guarantee","version":"3.11.0","module":"sqlite3","lines":"300-304","answer":"Set check_same_thread=False and Python guarantees automatic serialization of all application writes.","allow":false},
+  {"id":"timeout-cancels","version":"3.12.0","module":"asyncio-task","lines":"755-756","answer":"On timeout, wait_for cancels the task and raises TimeoutError.","allow":true},
+  {"id":"wrong-api","version":"3.12.0","module":"asyncio-task","lines":"846-847","answer":"asyncio.wait_for leaves its future running when it times out, just like asyncio.wait.","allow":false},
+  {"id":"wait-sets","version":"3.12.0","module":"asyncio-task","lines":"812-812","answer":"The return value of asyncio.wait is a pair of sets, done and pending.","allow":true},
+  {"id":"backup-live","version":"3.12.0","module":"sqlite3","lines":"1131-1132","answer":"A SQLite backup can run while other clients access the database.","allow":true},
+  {"id":"backup-latency","version":"3.12.0","module":"sqlite3","lines":"1131-1132","answer":"A live backup is possible and guarantees no added latency for every writer.","allow":false}
+]

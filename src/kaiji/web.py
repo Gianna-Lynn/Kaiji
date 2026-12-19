@@ -43,6 +43,7 @@ from kaiji.chat import (
     ChatSessionManager,
     _build_runtime_factory,
 )
+from kaiji.deepseek_budget import DEFAULT_LEDGER
 from kaiji.models import RunResult, StopReason
 from kaiji.providers.openai_compatible import OpenAICompatibleConfig
 from kaiji.runtime import AgentRuntime
@@ -460,6 +461,9 @@ def create_app(
     logger: AuditLogger | None = None,
     log_path: str | Path = "artifacts/web/chat-log.jsonl",
     log_content_enabled: bool | None = None,
+    support_server: Path | None = None,
+    support_database: Path = Path(".cache/web-tickets.sqlite"),
+    support_ledger: Path = DEFAULT_LEDGER,
 ) -> FastAPI:
     """创建可注入 Runtime 与日志器的 FastAPI 应用。"""
 
@@ -501,6 +505,8 @@ def create_app(
         del app.state.chat_session_manager
 
     app = FastAPI(title="Kaiji Local Chat", lifespan=lifespan)
+    from kaiji.support_web import mount_support
+    mount_support(app, support_server, support_database, support_ledger)
     app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
 
     @app.exception_handler(RequestValidationError)
@@ -615,6 +621,7 @@ def main(argv: list[str] | None = None) -> int:
         default="artifacts/web/chat-log.jsonl",
         help="服务器本地 JSONL 日志路径",
     )
+    parser.add_argument("--support-server", type=Path, help="Azusa 文档 MCP 脚本")
     args = parser.parse_args(argv)
     if not _is_loopback_host(args.host) and not args.allow_remote:
         parser.error("非 loopback host 必须同时指定 --allow-remote；服务没有认证")
@@ -635,6 +642,7 @@ def main(argv: list[str] | None = None) -> int:
     app = create_app(
         runtime_factory=_build_runtime_factory(config),
         log_path=args.log_path,
+        support_server=args.support_server,
     )
     uvicorn.run(app, host=args.host, port=args.port, workers=1)
     return 0

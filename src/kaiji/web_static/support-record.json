@@ -1,0 +1,80 @@
+{
+  "steps": [
+    {
+      "input": "sqlite3.connect says autocommit is an invalid keyword. How can I tell what is wrong?",
+      "status": "needs_version",
+      "answer": "请提供 Python 版本，例如 3.11 或 3.12。",
+      "sources": []
+    },
+    {
+      "input": "Python 3.11. Please check the official signature.",
+      "status": "completed",
+      "answer": "**结论：在 Python 3.11 中，`autocommit` 不是 `sqlite3.connect()` 的合法关键字参数，所以报错是正确的。**\n\nPython 3.11 官方文档给出的 `sqlite3.connect` 签名是：\n\n```\nconnect(database, timeout=5.0, detect_types=0,\n        isolation_level=\"DEFERRED\", check_same_thread=True,\n        factory=sqlite3.Connection, cached_statements=128,\n        uri=False)\n```\n\n来源（已回查原文）：[Doc/library/sqlite3.rst#L258-L261](https://github.com/python/cpython/blob/deaf509e8fc6e0363bd6f26d52ad42f976ec42f2/Doc/library/sqlite3.rst#L258-L261)（证据编号 `605d10915043c992819ad1123f70ad23dede57b463cf14f8782ae22733be9527:258-261`，版本 3.11.0）\n\n也就是说，参数列表里没有 `autocommit`，因此 `TypeError: 'autocommit' is an invalid keyword argument for connect()` 属于预期行为，而不是环境损坏或安装问题。\n\n**如何自查“哪里错了”**\n\n1. 用 `inspect.signature` 直接对照本机实际签名，确认你运行的确实是 3.11 而不是别的版本：\n   ```python\n   import sys, inspect, sqlite3\n   print(sys.version)\n   print(inspect.signature(sqlite3.connect))\n   ```\n   如果输出里没有 `autocommit`，就说明该参数在此版本不可用。\n2. 检查是否把 3.12 的写法带到了 3.11。`autocommit` 参数是在较新版本（3.12）才加入 `connect()` 的；在 3.11 上应改用 `isolation_level` 控制事务行为，例如 `isolation_level=None` 表示自动提交模式。\n\n**建议**\n\n- 若必须留在 3.11：删除 `autocommit=` 关键字，改用 `isolation_level=None`（自动提交）或显式 `commit()`。\n- 若必须使用 `autocommit=`：需要升级到支持该参数的 Python 版本（3.12）。\n\n需要我进一步核对 3.12 中 `autocommit` 参数的确切语义与默认值，或对比两版 `isolation_level` 的行为差异吗？",
+      "sources": [
+        {
+          "evidence_id": "605d10915043c992819ad1123f70ad23dede57b463cf14f8782ae22733be9527:258-261",
+          "version": "3.11.0",
+          "title": "Module functions",
+          "text": ".. function:: connect(database, timeout=5.0, detect_types=0, \\\n                      isolation_level=\"DEFERRED\", check_same_thread=True, \\\n                      factory=sqlite3.Connection, cached_statements=128, \\\n                      uri=False)",
+          "url": "https://github.com/python/cpython/blob/deaf509e8fc6e0363bd6f26d52ad42f976ec42f2/Doc/library/sqlite3.rst#L258-L261"
+        }
+      ]
+    },
+    {
+      "input": "Public documentation exercise: Python 3.11 sqlite3.connect. Prepare a local documentation ticket requesting an example showing the 3.12 signature change.",
+      "status": "invalid_draft",
+      "answer": "草稿引用未核实，请重新准备。",
+      "sources": []
+    },
+    {
+      "input": "/reject",
+      "status": "rejected",
+      "sources": []
+    },
+    {
+      "input": "Please prepare the public Python documentation ticket again.",
+      "status": "awaiting_confirmation",
+      "answer": "已重新生成工单草稿（**尚未创建工单**，需你确认）。上一份草稿已失效，本轮已重新回查原文。\n\n**版本差异（已核对原文）**\n\n- **Python 3.11** — `sqlite3.connect` 签名止于 `uri=False`：\n  `connect(database, timeout=5.0, detect_types=0, isolation_level=\"DEFERRED\", check_same_thread=True, factory=sqlite3.Connection, cached_statements=128, uri=False)`\n  来源：[3.11 sqlite3.rst#L258-L261](https://github.com/python/cpython/blob/deaf509e8fc6e0363bd6f26d52ad42f976ec42f2/Doc/library/sqlite3.rst#L258-L261)\n\n- **Python 3.12** — 末尾新增仅关键字参数 `autocommit`：\n  `..., uri=False, *, autocommit=sqlite3.LEGACY_TRANSACTION_CONTROL)`\n  来源：[3.12 sqlite3.rst#L259-L263](https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Doc/library/sqlite3.rst#L259-L263)\n\n- 该参数标注 `versionadded:: 3.12`：[3.12 sqlite3.rst#L355-L356](https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Doc/library/sqlite3.rst#L355-L356)\n\n- 文档说明 `autocommit` 当前默认 `LEGACY_TRANSACTION_CONTROL`，**未来版本默认值将改为 `False`**：[3.12 sqlite3.rst#L332-L339](https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Doc/library/sqlite3.rst#L332-L339)\n\n**草稿要点**：请求在文档中补充示例，演示 `autocommit` 的用法及其与 `isolation_level` 的交互；环境记为 3.11（当前）与 3.12（对比）。\n\n如需调整措辞或补充信息，请告诉我；确认后我再走后续流程。",
+      "draft": {
+        "question": "文档改进请求：为 sqlite3.connect 的 3.12 签名变更补充示例。3.11 签名为 connect(database, timeout=5.0, detect_types=0, isolation_level=\"DEFERRED\", check_same_thread=True, factory=sqlite3.Connection, cached_statements=128, uri=False)；3.12 在末尾新增仅关键字参数 autocommit=sqlite3.LEGACY_TRANSACTION_CONTROL（versionadded 3.12），文档说明其默认值未来会改为 False。希望文档增加示例，演示 autocommit 参数的用法及与 isolation_level 的交互。",
+        "environment": "Python 3.11（用户当前版本）与 Python 3.12（对比版本）；模块 sqlite3，函数 sqlite3.connect",
+        "evidence_ids": [
+          "605d10915043c992819ad1123f70ad23dede57b463cf14f8782ae22733be9527:258-261",
+          "84b20c22a0201ccaa0ff584a224d743cc1eb6d0dc0409210ab8f11b910ea51ca:259-263",
+          "84b20c22a0201ccaa0ff584a224d743cc1eb6d0dc0409210ab8f11b910ea51ca:355-356",
+          "84b20c22a0201ccaa0ff584a224d743cc1eb6d0dc0409210ab8f11b910ea51ca:332-339"
+        ]
+      },
+      "sources": [
+        {
+          "evidence_id": "605d10915043c992819ad1123f70ad23dede57b463cf14f8782ae22733be9527:258-261",
+          "version": "3.11.0",
+          "title": "Module functions",
+          "text": ".. function:: connect(database, timeout=5.0, detect_types=0, \\\n                      isolation_level=\"DEFERRED\", check_same_thread=True, \\\n                      factory=sqlite3.Connection, cached_statements=128, \\\n                      uri=False)",
+          "url": "https://github.com/python/cpython/blob/deaf509e8fc6e0363bd6f26d52ad42f976ec42f2/Doc/library/sqlite3.rst#L258-L261"
+        },
+        {
+          "evidence_id": "84b20c22a0201ccaa0ff584a224d743cc1eb6d0dc0409210ab8f11b910ea51ca:259-263",
+          "version": "3.12.0",
+          "title": "Module functions",
+          "text": ".. function:: connect(database, timeout=5.0, detect_types=0, \\\n                      isolation_level=\"DEFERRED\", check_same_thread=True, \\\n                      factory=sqlite3.Connection, cached_statements=128, \\\n                      uri=False, *, \\\n                      autocommit=sqlite3.LEGACY_TRANSACTION_CONTROL)",
+          "url": "https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Doc/library/sqlite3.rst#L259-L263"
+        },
+        {
+          "evidence_id": "84b20c22a0201ccaa0ff584a224d743cc1eb6d0dc0409210ab8f11b910ea51ca:355-356",
+          "version": "3.12.0",
+          "title": "Module functions",
+          "text": "   .. versionadded:: 3.12\n      The *autocommit* parameter.",
+          "url": "https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Doc/library/sqlite3.rst#L355-L356"
+        },
+        {
+          "evidence_id": "84b20c22a0201ccaa0ff584a224d743cc1eb6d0dc0409210ab8f11b910ea51ca:332-339",
+          "version": "3.12.0",
+          "title": "Module functions",
+          "text": "   :param autocommit:\n       Control :pep:`249` transaction handling behaviour.\n       See :attr:`Connection.autocommit` and\n       :ref:`sqlite3-transaction-control-autocommit` for more information.\n       *autocommit* currently defaults to\n       :const:`~sqlite3.LEGACY_TRANSACTION_CONTROL`.\n       The default will change to ``False`` in a future Python release.\n   :type autocommit: bool",
+          "url": "https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Doc/library/sqlite3.rst#L332-L339"
+        }
+      ]
+    }
+  ]
+}

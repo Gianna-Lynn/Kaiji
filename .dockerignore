@@ -1,4 +1,7 @@
 .git
+.venv
+build
+.cache
 .github
 .worktrees
 .codex-*

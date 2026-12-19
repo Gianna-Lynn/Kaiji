@@ -1,0 +1,141 @@
+"""技术支持会话入口，通过 MCP 回查文档，用户在终端明确确认后才写 SQLite。"""
+
+import argparse
+import asyncio
+import json
+import re
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+from kaiji.chat import ChatSession
+from kaiji.deepseek_budget import Budget, DEFAULT_LEDGER, MeteredTransport
+from kaiji.evidence_review import review_answer
+from kaiji.providers.openai_compatible import OpenAICompatibleConfig, OpenAICompatibleProvider
+from kaiji.runtime import AgentRuntime
+from kaiji.support_mcp import open_registry
+from kaiji.support_tickets import TicketDraft, submit_ticket
+from kaiji.tools import ToolDefinition, ToolExecutor
+
+
+PROMPT = """你是 Python 软件支持助手，文档覆盖 Python 3.11 与 3.12 的 sqlite3 和 asyncio-task。
+如果版本差异会影响答案而用户未给出版本，先追问版本并结束本轮。
+资料查证使用 search_docs，然后用 get_evidence 读取最相关段落，正式答复链接到刚回查的原文。
+证据不足且无法通过澄清解决，或用户要求升级时，用 propose_ticket 提交草稿并结束本轮。
+草稿只包含用户提供的事实和回查过的证据编号。不要声称工单已创建。每步只选一个工具。"""
+
+
+class SupportSession:
+    """管理只读推理、待确认草稿和可重复的用户确认。"""
+
+    def __init__(self, registry, database: Path, ledger: Path, review: str = "off"):
+        self.database = database
+        self.ledger = ledger
+        self.review = review
+        self.pending = None
+        self.confirmed = None
+        self.evidence = {}
+        self.question_needing_version = None
+        self.version = None
+        self.last_ui_event = None
+        registry.register(ToolDefinition("propose_ticket", "生成待用户确认的工单草稿，不写数据库。",
+                                         TicketDraft, TicketDraft, lambda args: args.model_dump()))
+        config = OpenAICompatibleConfig(base_url="https://api.deepseek.com", model="deepseek-flash",
+                                        api_key_env="DEEPSEEK_API_KEY", system_prompt=PROMPT,
+                                        max_tokens=4096, thinking="enabled", timeout_seconds=120,
+                                        multi_call_policy="first_then_replan")
+        provider = OpenAICompatibleProvider(config, registry, transport=MeteredTransport(Budget(ledger)))
+        self.chat = ChatSession(uuid4().hex, AgentRuntime(provider, ToolExecutor(registry), max_steps=7))
+
+    async def turn(self, text: str):
+        """只接受界面层的确认命令，模型没有执行写入的工具。"""
+        command = text.strip()
+        if command == "/confirm":
+            submission = self.pending or self.confirmed
+            if submission is None:
+                return {"status": "no_draft"}
+            key, draft = submission
+            ticket = submit_ticket(self.database, key, draft, confirmed=True)
+            self.confirmed, self.pending = submission, None
+            self.last_ui_event = f"用户已确认，数据库已创建工单 {ticket}。"
+            return {"status": "created", "ticket_id": ticket}
+        if command == "/reject":
+            self.pending = self.confirmed = None
+            self.last_ui_event = "用户拒绝了上一个草稿。该草稿已失效；用户重新申请时需要再次调用 propose_ticket。"
+            return {"status": "rejected"}
+        self.pending = self.confirmed = None
+        mentioned = re.search(r"(?<![\d.])3\.\d+(?:\.\d+)?(?![\d.])", text)
+        if mentioned:
+            self.version = mentioned.group()
+        clarifying = self.question_needing_version is not None
+        if clarifying:
+            text = f"{self.question_needing_version}\n用户补充：{text}"
+            self.question_needing_version = None
+        if not self.version and not clarifying and re.search(r"(?<![a-z0-9_])(sqlite3|asyncio)(?![a-z0-9_])", text, re.I):
+            self.question_needing_version = text
+            return {"status": "needs_version", "answer": "请提供 Python 版本，例如 3.11 或 3.12。", "trace": []}
+        if self.last_ui_event:
+            text = f"界面事件：{self.last_ui_event}\n用户输入：{text}"
+            self.last_ui_event = None
+        result = await asyncio.to_thread(self.chat.turn, text)
+        drafts = []
+        for tool in result.successful_tool_results:
+            if tool.tool_name == "get_evidence":
+                self.evidence[tool.output["evidence_id"]] = tool.output
+            elif tool.tool_name == "propose_ticket":
+                drafts.append(TicketDraft.model_validate(tool.output))
+        reply = {"status": result.stop_reason.value, "answer": result.answer,
+                 "trace": [e.model_dump(mode="json") for e in result.trace]}
+        if result.answer and drafts:
+            draft = drafts[-1]
+            if set(draft.evidence_ids) - self.evidence.keys():
+                return {**reply, "status": "invalid_draft", "answer": "草稿引用未核实，请重新准备。"}
+            self.pending = (uuid4().hex, draft)
+            reply.update(status="awaiting_confirmation", draft=draft.model_dump(mode="json"))
+        elif result.answer and self.review != "off":
+            sources = [e for e in self.evidence.values() if e["url"] in result.answer]
+            if not sources:
+                return {**reply, "status":"needs_review", "answer":"引用不完整，答复已转人工核对。"}
+            verdict, checks = await asyncio.to_thread(review_answer, result.answer, text, sources,
+                                                      self.review, self.ledger)
+            reply["review"] = checks
+            if not verdict.allow:
+                reply.update(status="needs_review", answer="证据核验未通过："+verdict.reason)
+        return reply
+
+
+async def interact(args):
+    """保持 MCP 会话和跨轮上下文，可把完整决策轨迹写到单独的实验文件。"""
+    async with open_registry(args.server_python, args.server) as registry:
+        session = SupportSession(registry, args.database, args.ledger, args.review)
+        stream = args.trace.open("x", encoding="utf8") if args.trace else None
+        try:
+            for line in sys.stdin:
+                if not line.strip():
+                    continue
+                reply = await session.turn(line.strip())
+                if stream:
+                    stream.write(json.dumps({"input": line.strip(), **reply}, ensure_ascii=False) + "\n")
+                    stream.flush()
+                print(json.dumps({k:v for k,v in reply.items() if k != "trace"}, ensure_ascii=False), flush=True)
+                if reply["status"] == "awaiting_confirmation":
+                    print("/confirm 确认建单，/reject 取消", flush=True)
+        finally:
+            if stream:
+                stream.close()
+
+
+def main():
+    """解析本地数据库、预算账本和独立检索服务入口。"""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server", type=Path, required=True)
+    parser.add_argument("--server-python", default=sys.executable)
+    parser.add_argument("--database", type=Path, default=Path("tickets.sqlite"))
+    parser.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER)
+    parser.add_argument("--trace", type=Path)
+    parser.add_argument("--review", choices=["off","single","self","verifier"], default="off")
+    asyncio.run(interact(parser.parse_args()))
+
+
+if __name__ == "__main__":
+    main()

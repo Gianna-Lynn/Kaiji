@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
 from typing import Protocol
 
 from kaiji.models import (
@@ -16,6 +16,7 @@ from kaiji.models import (
     RunResult,
     StopReason,
     ToolCall,
+    ToolResult,
     TraceEvent,
 )
 from kaiji.tools import ToolExecutor
@@ -54,6 +55,20 @@ class AgentRuntime:
         history: Sequence[Message] | None = None,
     ) -> RunResult:
         """在可选的完整历史上运行一轮，并仅返回本轮产生的消息。"""
+        turn = self.start_external_turn(question, history=history)
+        try:
+            call = next(turn)
+            while True:
+                call = turn.send(self._executor.execute(call))
+        except StopIteration as done:
+            return done.value
+        finally:
+            turn.close()
+
+    def start_external_turn(
+        self, question: str, *, history: Sequence[Message] | None = None
+    ) -> Generator[ToolCall, ToolResult, RunResult]:
+        """逐步执行同一原生循环，把工具执行权交给外部环境，返回本轮轨迹。"""
 
         if not isinstance(question, str) or not question.strip():
             raise ValueError("question 必须是非空字符串")
@@ -126,6 +141,7 @@ class AgentRuntime:
                 messages.append(
                     Message(role="assistant", content=action.final_answer)
                 )
+                messages[-1]._reasoning = action._reasoning
                 trace.append(
                     TraceEvent(
                         step=step,
@@ -199,7 +215,13 @@ class AgentRuntime:
                     model_calls=model_calls,
                 )
             seen_calls.add(signature)
-            result = self._executor.execute(action.tool_call)
+            result = yield action.tool_call.model_copy(deep=True)
+            if (
+                not isinstance(result, ToolResult)
+                or result.call_id != action.tool_call.call_id
+                or result.tool_name != action.tool_call.name
+            ):
+                raise ValueError("外部工具回包必须与当前调用的名称和标识一致")
             trace.append(
                 TraceEvent(
                     step=step,
@@ -214,6 +236,7 @@ class AgentRuntime:
                     tool_call=action.tool_call,
                 )
             )
+            messages[-1]._reasoning = action._reasoning
             messages.append(
                 Message(
                     role="tool",

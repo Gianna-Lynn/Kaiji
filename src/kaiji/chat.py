@@ -8,6 +8,7 @@ import sys
 from collections.abc import Callable
 from typing import TextIO
 
+from kaiji.deepseek_budget import DEFAULT_LEDGER, Budget, MeteredTransport
 from kaiji.demo import build_registry
 from kaiji.models import Message, RunResult, StopReason
 from kaiji.providers.openai_compatible import (
@@ -118,7 +119,13 @@ def _build_runtime_factory(
 
     def create_runtime() -> AgentRuntime:
         registry = build_registry()
-        provider = OpenAICompatibleProvider(config, registry)
+        transport = None
+        if config.base_url == DEFAULT_BASE_URL and config.model == DEFAULT_MODEL:
+            config_for_session = config.model_copy(update={"thinking": "enabled", "timeout_seconds": 120})
+            transport = MeteredTransport(Budget(DEFAULT_LEDGER))
+        else:
+            config_for_session = config
+        provider = OpenAICompatibleProvider(config_for_session, registry, transport=transport)
         return AgentRuntime(provider, ToolExecutor(registry))
 
     return create_runtime

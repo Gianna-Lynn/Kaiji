@@ -1,8 +1,27 @@
-# Kaiji
+# Kaiji · Python 报错排查 Agent
+
+“为什么我照着文档写了 `sqlite3.connect(autocommit=...)`，运行时却说参数无效？” Kaiji 先问运行版本，再查对应版本的 CPython 原文。需要跟进的问题可以生成本地工单，用户确认后才写入。
+
+## 五分钟体验
+
+在 `codex/agent-engineering` 分支根目录使用独立的 Python 3.11+ 环境。
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install '.[dev,service,mcp]'
+.\.venv\Scripts\python.exe scripts/replay_support.py
+.\.venv\Scripts\python.exe -m kaiji.web
+```
+
+打开 [本机支持页](http://127.0.0.1:8000/support)，选择录制回放。它重用历史模型回答，确认时真实写入独立 SQLite 库。离线回放无需密钥。实时路径使用 DeepSeek Flash Max、只读 MCP 服务和本地账本，当前样例覆盖 Python 3.11 / 3.12 的 sqlite3、asyncio 相关文档。
+
+[开发路线](docs/roadmap.md) · [按阶段读代码](docs/updates/README.md) · [实时会话](docs/support-assistant.md) · [外部 MCP](docs/support-mcp.md)
+
+## Runtime 教学入口
 
 Kaiji 是面向可靠工具调用的 Python 单 Agent Runtime 实验项目。它显式管理工具输入与输出校验、有界重试、循环停止、状态恢复、Trace 与可复核评测，通过 HTTP Adapter 使用 [Azusa](https://github.com/Gianna-Lynn/Azusa) 的检索与证据能力。
 
-`main` 展示人的已实现能力；`develop` 保留学习开发与在途改动；`solution` 保存参考实现和扩展能力。当前只完成本地迁移，远端尚未更新，旧远端分支不代表本地分工。
+本分支在原生 Runtime 上迭代应用。以下保留原有教学案例，独立于支持助手的验收。
 
 ## 最小体验
 

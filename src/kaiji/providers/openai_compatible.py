@@ -10,6 +10,7 @@ from typing import Any, Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from kaiji.deepseek_budget import BudgetExhausted
 from kaiji.models import (
     Message,
     ModelAction,
@@ -32,7 +33,8 @@ class OpenAICompatibleConfig(BaseModel):
     timeout_seconds: float = Field(default=30.0, gt=0)
     temperature: float = Field(default=0.0, ge=0)
     system_prompt: str | None = None
-    thinking: Literal["disabled"] | None = None
+    thinking: Literal["enabled", "disabled"] | None = None
+    multi_call_policy: Literal["reject", "first_then_replan"] = "reject"
     max_tokens: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
@@ -78,6 +80,7 @@ class _ResponseMessage(BaseModel):
 
     role: str
     content: str | None = None
+    reasoning_content: str | None = Field(default=None, repr=False, exclude=True)
     tool_calls: list[_ResponseToolCall] | None = None
 
 
@@ -152,6 +155,13 @@ class OpenAICompatibleProvider:
                     },
                     json=self._request_payload(messages),
                 )
+        except BudgetExhausted:
+            return self._failure(
+                ProviderErrorCode.REQUEST_BUDGET_EXHAUSTED,
+                "预算不足，本次请求未发送",
+                retryable=False,
+                started=started,
+            )
         except httpx.TimeoutException:
             return self._failure(
                 ProviderErrorCode.TIMEOUT,
@@ -209,7 +219,12 @@ class OpenAICompatibleProvider:
 
         try:
             parsed = _ChatResponse.model_validate(raw_payload)
-            action = self._parse_action(parsed)
+            if self._config.multi_call_policy == "first_then_replan":
+                action = self._parse_action(parsed, "first_then_replan")
+            else:
+                action = self._parse_action(parsed)
+            if self._config.thinking == "enabled":
+                action._reasoning = parsed.choices[0].message.reasoning_content
         except (ValidationError, ValueError, TypeError, json.JSONDecodeError):
             return self._failure(
                 ProviderErrorCode.INVALID_RESPONSE,
@@ -253,10 +268,13 @@ class OpenAICompatibleProvider:
             "temperature": self._config.temperature,
             "stream": False,
         }
+        if self._config.multi_call_policy == "first_then_replan":
+            payload["parallel_tool_calls"] = False
         if self._config.thinking is not None:
-            # DeepSeek V4 默认启用思考；本协议不保存 reasoning_content，因此
-            # 必须显式关闭，避免后续工具回填违反其多轮请求契约。
             payload["thinking"] = {"type": self._config.thinking}
+        if self._config.thinking == "enabled":
+            payload["reasoning_effort"] = "max"
+            payload.pop("temperature")
         if self._config.max_tokens is not None:
             payload["max_tokens"] = self._config.max_tokens
         return payload
@@ -328,6 +346,9 @@ class OpenAICompatibleProvider:
             if message.role == "tool":
                 raise ValueError("tool 结果不能没有前一个 assistant 工具调用")
             converted.append(self._convert_message(message))
+            if (self._config.thinking == "enabled" and message.role == "assistant"
+                    and message._reasoning is not None):
+                converted[-1]["reasoning_content"] = message._reasoning
             if message.role == "assistant" and message.tool_call is not None:
                 call = message.tool_call
                 if call.call_id in seen_call_ids:
@@ -340,7 +361,7 @@ class OpenAICompatibleProvider:
         return converted
 
     @staticmethod
-    def _parse_action(response: _ChatResponse) -> ModelAction:
+    def _parse_action(response: _ChatResponse, multi_call_policy: str = "reject") -> ModelAction:
         """把唯一候选解析为最终回答或至多一个工具调用。"""
 
         if len(response.choices) != 1:
@@ -349,7 +370,7 @@ class OpenAICompatibleProvider:
         if message.role != "assistant":
             raise ValueError("响应角色必须是 assistant")
         calls = message.tool_calls or []
-        if len(calls) > 1:
+        if len(calls) > 1 and multi_call_policy == "reject":
             raise ValueError("每个模型回合最多允许一个工具调用")
         if calls:
             if response.choices[0].finish_reason not in {None, "tool_calls"}:

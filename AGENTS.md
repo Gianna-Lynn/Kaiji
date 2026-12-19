@@ -6,7 +6,7 @@ Kaiji 是独立的 Agent 应用工程实验项目，位于 Azusa 的上层。Azu
 
 Kaiji 的核心对象是 Message、Tool、AgentState、Workflow、Checkpoint、Trace 和 Eval Case。当前明确的 Azusa 接入面为 `search_azusa(query, k, mode)` 与 `get_chunk_by_id(chunk_id)`。
 
-本阶段主线是单 Agent Runtime：Tool Calling、状态管理、工作流编排、Checkpoint、有限重试、Human-in-the-loop、Trace 与 Eval。暂不扩展到多 Agent、复杂长期记忆、任意代码执行、Kubernetes、分布式 Runtime 或 vLLM。
+工程分支以 Python 报错排查为主线，按 docs/roadmap.md 扩展上下文、跨会话记忆、MCP、任务委派、审批恢复与评测。每阶段验收后记录中文导读、验证结果和已知限制，再以中文提交并推送当前工程分支。
 
 ## 工作规则
 
@@ -90,7 +90,7 @@ Kaiji 的核心对象是 Message、Tool、AgentState、Workflow、Checkpoint、T
 - 每个 Python 代码文件顶部都应使用中文三引号字符串说明该文件的功能；三引号模块说明必须位于 `from __future__` 等导入之前，且不得影响编译或运行。
 - 公共类、公共函数以及包含关键控制流的内部函数，应使用中文 docstring 说明职责、主要输入输出和重要失败边界。
 - 注释应优先解释设计原因、约束和容易误用的边界，不逐行复述代码。
-- 修改在多个教学分支中共同存在的文件时，应同步更新练习分支与正确答案分支的文档和注释，避免同一逻辑出现相互矛盾的说明。
+- 只在当前工程分支工作，跨分支同步需要人明确指定。
 
 ## 时间约束
 
@@ -100,7 +100,7 @@ Kaiji 的核心对象是 Message、Tool、AgentState、Workflow、Checkpoint、T
 
 ## 明确非目标
 
-本阶段不做多 Agent、复杂长期记忆、任意代码执行、浏览器自动化、Kubernetes、分布式 Runtime、vLLM 内核或大型 MCP 生态。FastAPI 与 Docker Compose 属于收口加分项，不得阻塞核心能力。
+项目排除任意代码执行、浏览器自动化、Kubernetes、分布式 Runtime 与 vLLM 内核。MCP 仅连接显式配置的可信服务。
 
 ## 当前分支职责（2026-11-13）
 

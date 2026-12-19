@@ -77,6 +77,16 @@ def test_runtime_stops_on_tool_failure() -> None:
     assert result.successful_tool_results == []
 
 
+@pytest.mark.parametrize("field", ["call_id", "tool_name"])
+def test_external_turn_rejects_mismatched_tool_reply(field):
+    executor = ToolExecutor(build_registry())
+    runtime = AgentRuntime(ScriptedDecisionProvider([action_for()]), executor)
+    turn = runtime.start_external_turn("使用外部工具")
+    reply = executor.execute(next(turn)).model_copy(update={field: "different"})
+    with pytest.raises(ValueError, match="回包"):
+        turn.send(reply)
+
+
 def test_runtime_has_hard_maximum_steps() -> None:
     provider = ScriptedDecisionProvider(
         [action_for(), action_for(percent=20, call_id="call-2")]
