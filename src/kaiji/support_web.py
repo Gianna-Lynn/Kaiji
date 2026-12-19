@@ -91,6 +91,10 @@ async def live_conversation(socket, registry, database, ledger, *, memory=None, 
                     incoming = asyncio.create_task(socket.receive_text())
             reply = work.result()
             reply.pop("trace", None)
+            if getattr(session, "last_timeline", None):
+                from kaiji.timeline import aggregate
+                reply["timeline"] = session.last_timeline.record()
+                reply["metrics"] = aggregate([session.last_timeline])
             ids = reply.get("draft", {}).get("evidence_ids", [])
             if "sources" not in reply:
                 reply["sources"] = [e for key, e in session.evidence.items()

@@ -53,6 +53,20 @@ function connect() {
       const chain = data.agents.map(item => roles[item.role] || item.role);
       show(card, "p", chain.filter((role,i) => role !== chain[i - 1]).join(" → "));
     }
+    if (data.timeline && data.metrics) {
+      const detail = show(card, "details", "");
+      const m = data.metrics;
+      show(detail, "summary", "执行时间线 · " + m.p50_ms.toFixed(1) + " ms · " + m.calls + " 次模型请求");
+      show(detail, "p", "已知用量 " + m.input + " 输入 / " + m.output + " 输出 · 费用上界 ¥" +
+           ((m.micro_cny + m.reserved) / 1000000).toFixed(6));
+      const depth = new Map();
+      for (const item of data.timeline.events) {
+        const level = item.parent ? depth.get(item.parent) + 1 : 0;
+        depth.set(item.id,level);
+        show(detail, "pre", "  ".repeat(level) + item.name + " · " + item.state + " · " +
+             (item.duration_us / 1000).toFixed(1) + " ms");
+      }
+    }
     if (data.items) {
       if (!data.items.length) show(card, "p", "当前没有已保存的记忆。");
       for (const item of data.items) {

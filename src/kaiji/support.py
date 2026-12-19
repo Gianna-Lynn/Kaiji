@@ -22,6 +22,7 @@ from kaiji.support_mcp import BUILTIN, open_registry
 from kaiji.support_tickets import TicketDraft, submit_ticket
 from kaiji.structured import RoleFailure, ask_json
 from kaiji.team import STRATEGIES, SupportTeam, model_events, plan_for
+from kaiji.timeline import Recorder, Timeline, observe
 from kaiji.tools import ToolDefinition, ToolExecutor
 
 
@@ -46,6 +47,7 @@ class SupportSession:
             raise ValueError("请选择一种策略，旧核验实验只用于 single")
         if approvals and approvals.database.resolve() != database.resolve():
             raise ValueError("工单和审批必须共享数据库")
+        self.last_timeline: Timeline | None = None
         self.approvals = approvals
         self.strategy = strategy
         self.team = SupportTeam(registry, ledger, progress=progress, cancel=cancel) if strategy == "team" else None
@@ -81,19 +83,34 @@ class SupportSession:
         if self.approvals is None:
             self.pending = (uuid4().hex, draft)
             return {**reply, "status": "awaiting_confirmation", "draft": draft.model_dump(mode="json")}
-        outcome = await asyncio.to_thread(self.approvals.stage, draft, self.evidence)
+        with observe("state", "approval") as event:
+            outcome = await asyncio.to_thread(self.approvals.stage, draft, self.evidence)
+            event["state"] = outcome["status"]
         if outcome["status"] != "awaiting_confirmation":
             reply = {k: v for k, v in reply.items() if k not in ("draft", "sources", "answer")}
         return {**reply, **outcome}
 
     async def turn(self, text: str):
+        """每轮独立计时。时间线与上下文、原始工具结果分开保存。"""
+        recorder = Recorder()
+        try:
+            with observe("turn", "offline" if self.local else self.strategy, root=recorder) as root:
+                reply = await self._turn(text)
+                root["state"] = reply["status"]
+                return reply
+        finally:
+            self.last_timeline = recorder.snapshot()
+
+    async def _turn(self, text: str):
         """只接受界面层的确认命令，模型没有执行写入的工具。"""
         command = text.strip()
         if command.partition(" ")[0] in {"/memory", "/remember", "/forget"}:
             if self.memory is None:
                 return {"status": "memory_disabled", "answer": "请先配置本地记忆身份。"}
             try:
-                outcome = self.memory.command(command)
+                with observe("state", "memory") as event:
+                    outcome = self.memory.command(command)
+                    event["state"] = outcome["status"]
             except ValueError as exc:
                 return {"status": "memory_invalid", "answer": str(exc)}
             if outcome["status"] in ("remembered", "forgotten"):
@@ -109,7 +126,9 @@ class SupportSession:
         if command in {"/resume", "/confirm", "/reject", "/edit"} or command.startswith("/edit "):
             if self.approvals:
                 try:
-                    outcome = await asyncio.to_thread(self.approvals.decide, command)
+                    with observe("state", "approval") as event:
+                        outcome = await asyncio.to_thread(self.approvals.decide, command)
+                        event["state"] = outcome["status"]
                 except ValueError:
                     return {"status": "invalid_approval", "answer": "请检查草稿，修改格式为 /edit 新的问题描述。"}
                 if outcome["status"] == "created":
@@ -142,7 +161,8 @@ class SupportSession:
         if clarifying:
             text = f"{self.question_needing_version}\n用户补充：{text}"
             self.question_needing_version = None
-        recalled = self.memory.recall(text, self.version) if self.memory else {}
+        with observe("state", "memory"):
+            recalled = self.memory.recall(text, self.version) if self.memory else {}
         self.context.profile = memory_note(recalled)
         if not versions and not self.version and "version" not in recalled and not clarifying and re.search(r"(?<![a-z0-9_])(sqlite3|asyncio)(?![a-z0-9_])", text, re.I):
             self.question_needing_version = text
@@ -153,7 +173,8 @@ class SupportSession:
             self.last_ui_event = None
         skills = load_skills(text, self.available)
         self.context.skills = list(skills.values())
-        plan = plan_for(user_request, self.version or recalled.get("version"))
+        with observe("role", "planner"):
+            plan = plan_for(user_request, self.version or recalled.get("version"))
         if self.local:
             self.local.prepare(user_request, plan)
         if self.team:
@@ -165,7 +186,9 @@ class SupportSession:
             return team_result
         if self.strategy == "planned":
             self.context.skills.append(f"执行计划 {plan.steps}。需覆盖版本 {list(plan.versions)}。")
-        result = await asyncio.to_thread(self.chat.turn, text)
+        with observe("role", "local" if self.local else "assistant") as role:
+            result = await asyncio.to_thread(self.chat.turn, text)
+            role["state"] = result.stop_reason.value
         drafts = []
         for tool in result.successful_tool_results:
             if tool.tool_name.split("__")[-1] == "get_evidence":
@@ -208,7 +231,7 @@ class SupportSession:
 
 
 async def interact(args):
-    """保持 MCP 会话和跨轮上下文，可把完整决策轨迹写到单独的实验文件。"""
+    """保持 MCP 会话和跨轮上下文，可把脱敏时间线写到单独的实验文件。"""
     extra = {}
     for spec in args.extra_server:
         alias, sep, target = spec.partition("=")
@@ -228,7 +251,7 @@ async def interact(args):
                     continue
                 reply = await session.turn(line.strip())
                 if stream:
-                    stream.write(json.dumps({"input": line.strip(), **reply}, ensure_ascii=False) + "\n")
+                    stream.write(json.dumps(session.last_timeline.record(), ensure_ascii=False) + "\n")
                     stream.flush()
                 print(json.dumps({k:v for k,v in reply.items() if k != "trace"}, ensure_ascii=False), flush=True)
                 if reply["status"] == "awaiting_confirmation":
@@ -248,7 +271,7 @@ def main():
     parser.add_argument("--server-python", default=sys.executable)
     parser.add_argument("--database", type=Path, default=Path("tickets.sqlite"))
     parser.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER)
-    parser.add_argument("--trace", type=Path)
+    parser.add_argument("--trace", type=Path, help="写入新的脱敏 JSONL 时间线，不保存用户输入或回答")
     parser.add_argument("--profile", help="为当前本机用户启用显式跨会话记忆")
     parser.add_argument("--thread", help="指定可恢复的工单线程，须同时提供 --profile")
     parser.add_argument("--memory-db", type=Path, default=Path(".cache/memory.sqlite"))

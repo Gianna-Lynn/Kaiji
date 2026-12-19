@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
+from contextvars import copy_context
 from dataclasses import dataclass
 import json
 import math
@@ -12,6 +13,7 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from kaiji.models import ToolCall, ToolErrorCode, ToolFailure, ToolResult
+from kaiji.timeline import observe
 
 
 class ToolExecutionError(Exception):
@@ -125,9 +127,19 @@ class ToolExecutor:
         if not all(self.is_read_only(call) for call in calls):
             raise ValueError("同批只允许已登记的只读工具")
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="kaiji-read") as pool:
-            return tuple(pool.map(self.execute, calls))
+            pending = [pool.submit(copy_context().run, self.execute, call) for call in calls]
+            return tuple(job.result() for job in pending)
 
     def execute(self, call: ToolCall) -> ToolResult:
+        """记录逻辑工具的真实耗时和尝试数，日志不接收任何调用参数。"""
+        with observe("tool", call.name.split("__")[-1]) as event:
+            result = self._execute(call)
+            event["attempts"] = result.attempts
+            if result.error:
+                event["state"] = result.error.code.value
+            return result
+
+    def _execute(self, call: ToolCall) -> ToolResult:
         """执行一次逻辑工具调用，并返回成功输出或结构化失败。"""
 
         definition = self._registry.get(call.name)
@@ -222,7 +234,7 @@ class ToolExecutor:
         """在线程池中执行处理函数，并对单次尝试施加超时。"""
 
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=definition.name)
-        future = pool.submit(definition.handler, arguments)
+        future = pool.submit(copy_context().run, definition.handler, arguments)
         try:
             return future.result(timeout=definition.timeout_seconds)
         finally:

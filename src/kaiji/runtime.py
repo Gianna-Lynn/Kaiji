@@ -22,6 +22,7 @@ from kaiji.models import (
     TraceEvent,
     validate_tool_history,
 )
+from kaiji.timeline import observe
 from kaiji.tools import ToolExecutor
 
 
@@ -137,9 +138,15 @@ class AgentRuntime:
                 trace.append(TraceEvent(step=step, event="model_failure", data=model_calls[-1].model_dump(mode="json")))
                 return finish(StopReason.CANCELLED)
             try:
-                projected = (self.context.build(history_messages, messages)
-                             if self.context else [*history_messages, *messages])
-                model_call = self._decision_provider.decide([m.model_copy(deep=True) for m in projected])
+                with observe("state", "context", step=step):
+                    projected = (self.context.build(history_messages, messages)
+                                 if self.context else [*history_messages, *messages])
+                with observe("decision", "assistant", step=step) as event:
+                    model_call = self._decision_provider.decide([m.model_copy(deep=True) for m in projected])
+                    if model_call.metadata.model == "local-rules":
+                        event["name"] = "local"
+                    if model_call.failure is not None:
+                        event["state"] = model_call.failure.code.value
             except ContextOverflow:
                 model_call = ModelCallResult(
                     failure=ProviderFailure(code=ProviderErrorCode.CONTEXT_LIMIT,

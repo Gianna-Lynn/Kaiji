@@ -18,6 +18,7 @@ from kaiji.runtime import AgentRuntime
 from kaiji.structured import RoleFailure, ask_json
 from kaiji.support_mcp import Evidence
 from kaiji.support_tickets import TicketDraft
+from kaiji.timeline import observe
 from kaiji.tools import ToolDefinition, ToolExecutionError, ToolExecutor, ToolRegistry
 
 STRATEGIES = ("single", "planned", "self", "team")
@@ -106,7 +107,9 @@ class SupportTeam:
         runtime = AgentRuntime(model, ToolExecutor(self.reads), max_steps=5, max_calls=8, max_tokens=60000,
                                replan_reads=True, context=ContextBuilder(ContextPolicy(mode="full")), cancel=self.cancel,
                                progress=self.progress)
-        result = runtime.run(task.model_dump_json())
+        with observe("role", "research") as event:
+            result = runtime.run(task.model_dump_json())
+            event["state"] = result.stop_reason.value
         if not result.answer:
             raise ToolExecutionError(f"检索中止 {result.stop_reason.value}", retryable=False)
         sources = [Evidence.model_validate(r.output) for r in result.successful_tool_results

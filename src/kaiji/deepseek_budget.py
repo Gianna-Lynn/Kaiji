@@ -6,6 +6,8 @@ import httpx
 from contextlib import closing
 from pathlib import Path
 
+from kaiji.timeline import observe
+
 DEFAULT_LEDGER = Path(".cache/engineering-flash.sqlite")
 LIMIT_MICRO_CNY = 10_000_000
 
@@ -81,7 +83,20 @@ class MeteredTransport(httpx.BaseTransport):
         if (body.get("thinking") != {"type": "enabled"} or body.get("reasoning_effort") != "max"
                 or body.get("stream", False) is not False or body.get("n", 1) != 1):
             raise ValueError("只计量 Flash Max 单候选非流式请求")
+        with observe("transport", "deepseek") as event:
+            try:
+                return self._send(request, body, event)
+            except BudgetExhausted:
+                event["state"] = "budget_exhausted"
+                raise
+            except httpx.TransportError:
+                event["state"] = "network_error"
+                raise
+
+    def _send(self, request, body, event):
+        """跟踪同一笔预留与结算，避免用并发账本差额估算单次请求。"""
         key = self.budget.reserve(body["max_tokens"])
+        event["reserved"] = 2 * 1_048_576 + 8 * body["max_tokens"]
         # Provider 每次决定都会新建和关闭 Client，底层连接按次独立关闭。
         with httpx.HTTPTransport(retries=0) as transport:
             try:
@@ -89,15 +104,23 @@ class MeteredTransport(httpx.BaseTransport):
             except (httpx.ConnectError, httpx.ConnectTimeout):
                 # 未建立连接，没有发出 HTTP 正文。其他读写异常仍保留全部预留。
                 self.budget.settle(key, 0, 0)
+                event.update(reserved=0, input=0, output=0, micro_cny=0)
                 raise
             try:
                 data = response.read()
                 if response.is_success:
                     try:
                         usage = json.loads(data)["usage"]
-                        self.budget.settle(key, usage["prompt_tokens"], usage["completion_tokens"])
+                        inputs, outputs = usage["prompt_tokens"], usage["completion_tokens"]
+                        self.budget.settle(key, inputs, outputs)
+                        event.update(reserved=0, input=inputs, output=outputs, micro_cny=inputs * 2 + outputs * 8)
+                        hit = usage.get("prompt_cache_hit_tokens")
+                        if type(hit) is int and 0 <= hit <= inputs:
+                            event["cache_read"] = hit
                     except (ValueError, TypeError, KeyError, OverflowError) as exc:
                         raise httpx.TransportError("模型用量不完整，保留预留") from exc
+                else:
+                    event["state"] = "error"
                 # read() 已解压；转交解码后的正文时同步更新实体头。
                 headers = {k:v for k,v in response.headers.items()
                            if k not in {"content-encoding", "content-length", "transfer-encoding"}}

@@ -10,6 +10,7 @@ import httpx
 from pydantic import BaseModel
 
 from kaiji.deepseek_budget import Budget, BudgetExhausted, MeteredTransport
+from kaiji.timeline import observe
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -20,6 +21,16 @@ class RoleFailure(RuntimeError):
 
 def ask_json(role: str, instruction: str, payload: dict, schema: type[T], ledger: Path,
              *, prior_answer: str | None = None) -> tuple[T, dict]:
+    """记录交接目标和失败分类。角色看不到上游隐藏状态。"""
+    with observe("role", role) as event:
+        try:
+            return _ask_json(instruction, payload, schema, ledger, role, prior_answer)
+        except RoleFailure as exc:
+            event["state"] = str(exc)
+            raise
+
+
+def _ask_json(instruction, payload, schema, ledger, role, prior_answer):
     """限制上下文和输出，按 Pydantic 契约校验单一正常结束的 JSON 回答。"""
     key = os.getenv("DEEPSEEK_API_KEY")
     if not key:
