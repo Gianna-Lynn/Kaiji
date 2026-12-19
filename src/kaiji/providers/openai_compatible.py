@@ -1,4 +1,4 @@
-"""通过 OpenAI-compatible Chat Completions 调用单工具回合模型。"""
+"""通过 OpenAI-compatible Chat Completions 校验单工具和批量工具决策。"""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from kaiji.models import (
     ProviderErrorCode,
     ProviderFailure,
     ToolCall,
+    validate_tool_history,
 )
 from kaiji.tools import ToolRegistry
 
@@ -34,7 +35,7 @@ class OpenAICompatibleConfig(BaseModel):
     temperature: float = Field(default=0.0, ge=0)
     system_prompt: str | None = None
     thinking: Literal["enabled", "disabled"] | None = None
-    multi_call_policy: Literal["reject", "first_then_replan"] = "reject"
+    multi_call_policy: Literal["reject", "first_then_replan", "batch"] = "reject"
     max_tokens: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
@@ -219,8 +220,8 @@ class OpenAICompatibleProvider:
 
         try:
             parsed = _ChatResponse.model_validate(raw_payload)
-            if self._config.multi_call_policy == "first_then_replan":
-                action = self._parse_action(parsed, "first_then_replan")
+            if self._config.multi_call_policy != "reject":
+                action = self._parse_action(parsed, self._config.multi_call_policy)
             else:
                 action = self._parse_action(parsed)
             if self._config.thinking == "enabled":
@@ -228,7 +229,7 @@ class OpenAICompatibleProvider:
         except (ValidationError, ValueError, TypeError, json.JSONDecodeError):
             return self._failure(
                 ProviderErrorCode.INVALID_RESPONSE,
-                "模型响应不符合单工具回合协议",
+                "模型响应不符合工具回合协议",
                 retryable=False,
                 started=started,
                 request_id=request_id,
@@ -288,8 +289,8 @@ class OpenAICompatibleProvider:
         if message.role == "assistant" and message.tool_call is None:
             return {"role": "assistant", "content": message.content}
         if message.role == "assistant":
-            call = message.tool_call
-            assert call is not None
+            first = message.tool_call
+            assert first is not None
             return {
                 "role": "assistant",
                 "content": message.content or None,
@@ -307,6 +308,7 @@ class OpenAICompatibleProvider:
                             ),
                         },
                     }
+                    for call in (first, *message.additional_tool_calls)
                 ],
             }
         result = message.tool_result
@@ -318,51 +320,20 @@ class OpenAICompatibleProvider:
         }
 
     def _convert_messages(self, messages: list[Message]) -> list[dict[str, Any]]:
-        """转换完整历史，并验证每个 assistant/tool 回合的严格配对。
-
-        OpenAI-compatible 的 tool 消息没有独立的回合身份，唯一可靠的关联键是
-        ``tool_call_id``。因此本实现限定一个 assistant 工具调用后必须紧跟一个
-        同 ID、同工具名的 tool 结果；孤立、错配、缺失结果和插入其他角色都在
-        发请求前拒绝。调用 ID 在一份历史中也不得复用，避免把旧结果误配到新回合。
-        """
-
-        converted: list[dict[str, Any]] = []
-        seen_call_ids: set[str] = set()
-        pending: ToolCall | None = None
+        """同一模型决策保持为一个助手消息，后面按顺序跟随所有工具结果。"""
+        validate_tool_history(messages)
+        converted = []
         for message in messages:
-            if pending is not None:
-                if message.role != "tool" or message.tool_result is None:
-                    raise ValueError("assistant 工具调用后必须紧跟对应 tool 结果")
-                result = message.tool_result
-                if (
-                    result.call_id != pending.call_id
-                    or result.tool_name != pending.name
-                ):
-                    raise ValueError("tool 结果必须与前一个 assistant 工具调用配对")
-                converted.append(self._convert_message(message))
-                pending = None
-                continue
-
-            if message.role == "tool":
-                raise ValueError("tool 结果不能没有前一个 assistant 工具调用")
-            converted.append(self._convert_message(message))
+            item = self._convert_message(message)
             if (self._config.thinking == "enabled" and message.role == "assistant"
                     and message._reasoning is not None):
-                converted[-1]["reasoning_content"] = message._reasoning
-            if message.role == "assistant" and message.tool_call is not None:
-                call = message.tool_call
-                if call.call_id in seen_call_ids:
-                    raise ValueError("同一历史不得复用 tool_call_id")
-                seen_call_ids.add(call.call_id)
-                pending = call
-
-        if pending is not None:
-            raise ValueError("assistant 工具调用缺少对应 tool 结果")
+                item["reasoning_content"] = message._reasoning
+            converted.append(item)
         return converted
 
     @staticmethod
     def _parse_action(response: _ChatResponse, multi_call_policy: str = "reject") -> ModelAction:
-        """把唯一候选解析为最终回答或至多一个工具调用。"""
+        """解析唯一候选，批量模式先完整校验所有调用。"""
 
         if len(response.choices) != 1:
             raise ValueError("响应必须恰好包含一个 choice")
@@ -375,29 +346,21 @@ class OpenAICompatibleProvider:
         if calls:
             if response.choices[0].finish_reason not in {None, "tool_calls"}:
                 raise ValueError("工具调用的 finish_reason 不一致")
-            call = calls[0]
-            if call.type != "function":
-                raise ValueError("只支持 function 工具调用")
-            # Python 的 json.loads 默认接受 NaN/Infinity；这些值不能进入 ToolCall
-            # 或后续 Trace，因此在协议边界显式拒绝，而不是依赖序列化时才失败。
-            def reject_nonfinite(value: str) -> None:
-                """拒绝 Python JSON 解码器默认放行的非有限常量。"""
+            def parse_tool(call: _ResponseToolCall) -> ToolCall:
+                """结构与有限数值均在执行前验证。"""
+                if call.type != "function":
+                    raise ValueError("只支持 function 工具调用")
+                arguments = json.loads(call.function.arguments)
+                if not isinstance(arguments, dict):
+                    raise TypeError("工具参数必须是 JSON 对象")
+                return ToolCall(call_id=call.id, name=call.function.name, arguments=arguments)
 
-                raise ValueError(f"不允许非有限 JSON 常量：{value}")
-
-            arguments = json.loads(
-                call.function.arguments,
-                parse_constant=reject_nonfinite,
-            )
-            if not isinstance(arguments, dict):
-                raise TypeError("工具参数必须是 JSON 对象")
+            selected = calls if multi_call_policy == "batch" else calls[:1]
+            parsed = [parse_tool(call) for call in selected]
             return ModelAction(
                 kind="tool_call",
-                tool_call=ToolCall(
-                    call_id=call.id,
-                    name=call.function.name,
-                    arguments=arguments,
-                ),
+                tool_call=parsed[0],
+                additional_tool_calls=tuple(parsed[1:]),
                 assistant_content=message.content or "",
             )
         if not message.content or not message.content.strip():

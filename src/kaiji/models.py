@@ -33,6 +33,9 @@ class StopReason(StrEnum):
 
     COMPLETED = "completed"
     TOOL_FAILED = "tool_failed"
+    CALL_LIMIT = "call_limit"
+    TOKEN_LIMIT = "token_limit"
+    CANCELLED = "cancelled"
     MAX_STEPS = "max_steps"
     HUMAN_REJECTED = "human_rejected"
     INSUFFICIENT_EVIDENCE = "insufficient_evidence"
@@ -51,6 +54,7 @@ class ProviderErrorCode(StrEnum):
     INVALID_RESPONSE = "invalid_response"
     HTTP_ERROR = "http_error"
     INTERNAL_ERROR = "internal_error"
+    CANCELLED = "cancelled"
     REQUEST_BUDGET_EXHAUSTED = "request_budget_exhausted"
 
 
@@ -136,6 +140,7 @@ class Message(BaseModel):
     role: Literal["user", "assistant", "tool"]
     content: str
     tool_call: ToolCall | None = None
+    additional_tool_calls: tuple[ToolCall, ...] = Field(default=(), exclude_if=lambda calls: not calls)
     tool_result: ToolResult | None = None
     # 仅供工具协议回填。深拷贝保留，公开 JSON、Trace 和 repr 均不包含。
     _reasoning: str | None = PrivateAttr(default=None)
@@ -144,6 +149,8 @@ class Message(BaseModel):
     def role_has_matching_payload(self) -> Message:
         """拒绝无法无损映射到模型工具调用协议的角色/载荷组合。"""
 
+        if self.additional_tool_calls and self.tool_call is None:
+            raise ValueError("批量工具必须有主调用")
         if self.role == "user":
             if self.tool_call is not None or self.tool_result is not None:
                 raise ValueError("user 消息不能携带工具调用或工具结果")
@@ -160,6 +167,31 @@ class Message(BaseModel):
         return self
 
 
+def validate_tool_history(messages: list[Message]) -> set[str]:
+    """每个助手批次后按原序接收整批工具回包，返回已占用的标识。"""
+    seen: set[str] = set()
+    pending: list[ToolCall] = []
+    for message in messages:
+        if pending:
+            call = pending.pop()
+            result = message.tool_result
+            if (message.role != "tool" or result is None or
+                    (result.call_id, result.tool_name) != (call.call_id, call.name)):
+                raise ValueError("assistant 工具调用必须紧跟配对 tool 结果")
+        elif message.role == "tool":
+            raise ValueError("tool 结果缺少对应 assistant 工具调用")
+        elif message.tool_call is not None:
+            for call in (message.tool_call, *message.additional_tool_calls):
+                if call.call_id in seen:
+                    raise ValueError("同一历史不得复用 tool_call_id")
+                seen.add(call.call_id)
+                pending.append(call)
+            pending.reverse()
+    if pending:
+        raise ValueError("assistant 工具调用缺少配对 tool 结果")
+    return seen
+
+
 class ModelAction(BaseModel):
     """表示模型下一步选择调用工具或直接给出最终回答。"""
 
@@ -167,6 +199,7 @@ class ModelAction(BaseModel):
 
     kind: Literal["tool_call", "final_answer"]
     tool_call: ToolCall | None = None
+    additional_tool_calls: tuple[ToolCall, ...] = Field(default=(), exclude_if=lambda calls: not calls)
     final_answer: str | None = None
     assistant_content: str = ""
     _reasoning: str | None = PrivateAttr(default=None)
@@ -179,6 +212,7 @@ class ModelAction(BaseModel):
         elif (
             not self.final_answer
             or self.tool_call is not None
+            or self.additional_tool_calls
             or self.assistant_content
         ):
             raise ValueError("final_answer action 只能包含非空最终回答")

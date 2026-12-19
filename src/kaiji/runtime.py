@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
+from threading import Event
 from typing import Protocol
 
 from kaiji.models import (
@@ -18,6 +19,7 @@ from kaiji.models import (
     ToolCall,
     ToolResult,
     TraceEvent,
+    validate_tool_history,
 )
 from kaiji.tools import ToolExecutor
 
@@ -38,11 +40,30 @@ class AgentRuntime:
         *,
         max_steps: int = 4,
         duplicate_guard: bool = True,
+        max_calls: int | None = None,
+        max_tokens: int | None = None,
+        workers: int = 4,
+        replan_reads: bool = False,
+        progress: Callable[[dict], None] | None = None,
+        cancel: Event | None = None,
     ) -> None:
         if type(max_steps) is not int or max_steps < 1:
             raise ValueError("max_steps 必须是真正的正整数")
         if type(duplicate_guard) is not bool:
             raise TypeError("duplicate_guard 必须是真正的 bool")
+        for limit in (max_calls, max_tokens):
+            if limit is not None and (type(limit) is not int or limit < 1):
+                raise ValueError("可选预算必须是正整数")
+        if type(workers) is not int or not 1 <= workers <= 8:
+            raise ValueError("并发数必须为 1 至 8 的整数")
+        if type(replan_reads) is not bool:
+            raise TypeError("只读重规划开关必须为布尔值")
+        self._max_calls = max_calls if max_calls is not None else max_steps * 4
+        self._max_tokens = max_tokens
+        self._workers = workers
+        self._replan_reads = replan_reads
+        self._progress = progress
+        self._cancel = cancel
         self._decision_provider = decision_provider
         self._executor = executor
         self._max_steps = max_steps
@@ -55,11 +76,11 @@ class AgentRuntime:
         history: Sequence[Message] | None = None,
     ) -> RunResult:
         """在可选的完整历史上运行一轮，并仅返回本轮产生的消息。"""
-        turn = self.start_external_turn(question, history=history)
+        turn = self._iterate(question, history, external=False)
         try:
-            call = next(turn)
+            batch = next(turn)
             while True:
-                call = turn.send(self._executor.execute(call))
+                batch = turn.send(self._executor.execute_many(batch, workers=self._workers))
         except StopIteration as done:
             return done.value
         finally:
@@ -68,8 +89,22 @@ class AgentRuntime:
     def start_external_turn(
         self, question: str, *, history: Sequence[Message] | None = None
     ) -> Generator[ToolCall, ToolResult, RunResult]:
-        """逐步执行同一原生循环，把工具执行权交给外部环境，返回本轮轨迹。"""
+        """保留单动作外部环境契约，拒绝将多工具决策静默拆开。"""
+        turn = self._iterate(question, history, external=True)
+        try:
+            calls = next(turn)
+            while True:
+                reply = yield calls[0]
+                calls = turn.send((reply,))
+        except StopIteration as done:
+            return done.value
+        finally:
+            turn.close()
 
+    def _iterate(
+        self, question: str, history: Sequence[Message] | None, *, external: bool,
+    ) -> Generator[tuple[ToolCall, ...], tuple[ToolResult, ...], RunResult]:
+        """每轮一次模型决策，先检查全批权限、身份与预算，完整回填后再决定下一步。"""
         if not isinstance(question, str) or not question.strip():
             raise ValueError("question 必须是非空字符串")
         history_messages, seen_call_ids = self._copy_and_validate_history(history)
@@ -79,7 +114,25 @@ class AgentRuntime:
         model_calls = []
         seen_calls: set[str] = set()
 
+        used_calls = 0
+        used_tokens = 0
+
+        def finish(reason: StopReason, answer: str | None = None) -> RunResult:
+            """所有出口都写一次停止事件，保持返回结果与消息一致。"""
+            trace.append(TraceEvent(step=step, event="stop", data={"reason": reason}))
+            return RunResult(answer=answer, stop_reason=reason, steps=step, messages=messages,
+                             successful_tool_results=successful_results, trace=trace, model_calls=model_calls)
+
         for step in range(1, self._max_steps + 1):
+            if self._progress:
+                self._progress({"step": step, "phase": "model"})
+            if self._cancel and self._cancel.is_set():
+                model_calls.append(ModelCallResult(
+                    failure=ProviderFailure(code=ProviderErrorCode.CANCELLED, message="用户取消", retryable=False),
+                    metadata=ModelCallMetadata(model="cancelled", latency_ms=0),
+                ))
+                trace.append(TraceEvent(step=step, event="model_failure", data=model_calls[-1].model_dump(mode="json")))
+                return finish(StopReason.CANCELLED)
             try:
                 model_call = self._decision_provider.decide(
                     [
@@ -109,22 +162,7 @@ class AgentRuntime:
                         data=model_call.model_dump(mode="json"),
                     )
                 )
-                trace.append(
-                    TraceEvent(
-                        step=step,
-                        event="stop",
-                        data={"reason": StopReason.MODEL_FAILED},
-                    )
-                )
-                return RunResult(
-                    answer=None,
-                    stop_reason=StopReason.MODEL_FAILED,
-                    steps=step,
-                    messages=messages,
-                    successful_tool_results=successful_results,
-                    trace=trace,
-                    model_calls=model_calls,
-                )
+                return finish(StopReason.MODEL_FAILED)
 
             action = model_call.action
             assert action is not None
@@ -136,190 +174,86 @@ class AgentRuntime:
                 )
             )
 
+            if self._cancel and self._cancel.is_set():
+                return finish(StopReason.CANCELLED)
+            if self._max_tokens is not None:
+                usage = model_call.metadata.usage
+                cost = usage.total_tokens
+                if usage.input_tokens is not None and usage.output_tokens is not None:
+                    cost = max(cost or 0, usage.input_tokens + usage.output_tokens)
+                if cost is None or used_tokens + cost > self._max_tokens:
+                    return finish(StopReason.TOKEN_LIMIT)
+                used_tokens += cost
+
             if action.kind == "final_answer":
                 assert action.final_answer is not None
-                messages.append(
-                    Message(role="assistant", content=action.final_answer)
-                )
-                messages[-1]._reasoning = action._reasoning
-                trace.append(
-                    TraceEvent(
-                        step=step,
-                        event="stop",
-                        data={"reason": StopReason.COMPLETED},
-                    )
-                )
-                return RunResult(
-                    answer=action.final_answer,
-                    stop_reason=StopReason.COMPLETED,
-                    steps=step,
-                    messages=messages,
-                    successful_tool_results=successful_results,
-                    trace=trace,
-                    model_calls=model_calls,
-                )
+                answer = Message(role="assistant", content=action.final_answer)
+                answer._reasoning = action._reasoning
+                messages.append(answer)
+                return finish(StopReason.COMPLETED, action.final_answer)
 
             assert action.tool_call is not None
-            if action.tool_call.call_id in seen_call_ids:
-                trace.append(
-                    TraceEvent(
-                        step=step,
-                        event="model_failure",
-                        data={
-                            "code": ProviderErrorCode.INVALID_RESPONSE,
-                            "message": "模型重复使用了 tool_call_id",
-                            "call_id": action.tool_call.call_id,
-                        },
-                    )
-                )
-                trace.append(
-                    TraceEvent(
-                        step=step,
-                        event="stop",
-                        data={"reason": StopReason.MODEL_FAILED},
-                    )
-                )
-                return RunResult(
-                    answer=None,
-                    stop_reason=StopReason.MODEL_FAILED,
-                    steps=step,
-                    messages=messages,
-                    successful_tool_results=successful_results,
-                    trace=trace,
-                    model_calls=model_calls,
-                )
-            seen_call_ids.add(action.tool_call.call_id)
-            signature = json.dumps(
-                {
-                    "name": action.tool_call.name,
-                    "arguments": action.tool_call.arguments,
-                },
-                sort_keys=True,
-                ensure_ascii=False,
-            )
-            if self._duplicate_guard and signature in seen_calls:
-                trace.append(
-                    TraceEvent(
-                        step=step,
-                        event="stop",
-                        data={"reason": StopReason.DUPLICATE_CALL},
-                    )
-                )
-                return RunResult(
-                    answer=None,
-                    stop_reason=StopReason.DUPLICATE_CALL,
-                    steps=step,
-                    messages=messages,
-                    successful_tool_results=successful_results,
-                    trace=trace,
-                    model_calls=model_calls,
-                )
-            seen_calls.add(signature)
-            result = yield action.tool_call.model_copy(deep=True)
-            if (
-                not isinstance(result, ToolResult)
-                or result.call_id != action.tool_call.call_id
-                or result.tool_name != action.tool_call.name
+            calls = (action.tool_call, *action.additional_tool_calls)
+            ids = {call.call_id for call in calls}
+            problem = None
+            if len(ids) != len(calls) or ids & seen_call_ids:
+                problem = "模型重复使用了 tool_call_id"
+            elif len(calls) > 1 and (external or not all(self._executor.is_read_only(c) for c in calls)):
+                problem = "批量执行仅允许本地登记的只读工具"
+            if problem:
+                trace.append(TraceEvent(step=step, event="model_failure", data={
+                    "code": ProviderErrorCode.INVALID_RESPONSE,
+                    "message": problem,
+                    "call_id": next((c.call_id for c in calls if c.call_id in seen_call_ids), calls[0].call_id),
+                }))
+                return finish(StopReason.MODEL_FAILED)
+            if used_calls + len(calls) > self._max_calls:
+                return finish(StopReason.CALL_LIMIT)
+            if self._max_tokens is not None and used_tokens >= self._max_tokens:
+                return finish(StopReason.TOKEN_LIMIT)
+            signatures = {
+                json.dumps([c.name, c.arguments], sort_keys=True, ensure_ascii=False) for c in calls
+            }
+            if self._duplicate_guard and (len(signatures) != len(calls) or signatures & seen_calls):
+                return finish(StopReason.DUPLICATE_CALL)
+            seen_call_ids.update(ids)
+            seen_calls.update(signatures)
+            if self._progress:
+                self._progress({"step": step, "phase": "tools", "tools": [c.name for c in calls]})
+            if self._cancel and self._cancel.is_set():
+                return finish(StopReason.CANCELLED)
+            used_calls += len(calls)
+            results = yield tuple(c.model_copy(deep=True) for c in calls)
+            if len(results) != len(calls) or any(
+                not isinstance(r, ToolResult) or (r.call_id, r.tool_name) != (c.call_id, c.name)
+                for c, r in zip(calls, results)
             ):
                 raise ValueError("外部工具回包必须与当前调用的名称和标识一致")
-            trace.append(
-                TraceEvent(
-                    step=step,
-                    event="tool_result",
-                    data=result.model_dump(mode="json"),
-                )
-            )
-            messages.append(
-                Message(
-                    role="assistant",
-                    content=action.assistant_content,
-                    tool_call=action.tool_call,
-                )
-            )
-            messages[-1]._reasoning = action._reasoning
-            messages.append(
-                Message(
-                    role="tool",
-                    content=result.model_dump_json(),
-                    tool_result=result,
-                )
-            )
 
-            if not result.ok:
-                trace.append(
-                    TraceEvent(
-                        step=step,
-                        event="stop",
-                        data={"reason": StopReason.TOOL_FAILED},
-                    )
-                )
-                return RunResult(
-                    answer=None,
-                    stop_reason=StopReason.TOOL_FAILED,
-                    steps=step,
-                    messages=messages,
-                    successful_tool_results=successful_results,
-                    trace=trace,
-                    model_calls=model_calls,
-                )
-
-            successful_results.append(result)
-
-        trace.append(
-            TraceEvent(
-                step=self._max_steps,
-                event="stop",
-                data={"reason": StopReason.MAX_STEPS},
-            )
-        )
-        return RunResult(
-            answer=None,
-            stop_reason=StopReason.MAX_STEPS,
-            steps=self._max_steps,
-            messages=messages,
-            successful_tool_results=successful_results,
-            trace=trace,
-            model_calls=model_calls,
-        )
+            request = Message(role="assistant", content=action.assistant_content,
+                              tool_call=calls[0], additional_tool_calls=calls[1:])
+            request._reasoning = action._reasoning
+            messages.append(request)
+            for result in results:
+                trace.append(TraceEvent(step=step, event="tool_result", data=result.model_dump(mode="json")))
+                messages.append(Message(role="tool", content=result.model_dump_json(), tool_result=result))
+                if result.ok:
+                    successful_results.append(result)
+            if self._cancel and self._cancel.is_set():
+                return finish(StopReason.CANCELLED)
+            if any(not r.ok for r in results):
+                if external or not self._replan_reads or not all(self._executor.is_read_only(c) for c in calls):
+                    return finish(StopReason.TOOL_FAILED)
+        return finish(StopReason.MAX_STEPS)
 
     @staticmethod
-    def _copy_and_validate_history(
-        history: Sequence[Message] | None,
-    ) -> tuple[list[Message], set[str]]:
+    def _copy_and_validate_history(history: Sequence[Message] | None) -> tuple[list[Message], set[str]]:
         """深拷贝完整历史，校验工具配对并收集已使用的调用标识。"""
-
         if history is None:
             return [], set()
         if isinstance(history, (str, bytes)) or not isinstance(history, Sequence):
             raise ValueError("history 必须是 Message 序列")
-
-        copied: list[Message] = []
-        seen_call_ids: set[str] = set()
-        pending_call: ToolCall | None = None
-        for message in history:
-            if not isinstance(message, Message):
-                raise ValueError("history 只能包含 Message")
-            clone = message.model_copy(deep=True)
-            if pending_call is not None:
-                result = clone.tool_result
-                if (
-                    clone.role != "tool"
-                    or result is None
-                    or result.call_id != pending_call.call_id
-                    or result.tool_name != pending_call.name
-                ):
-                    raise ValueError("history 中 assistant 工具调用必须紧跟配对结果")
-                pending_call = None
-            elif clone.role == "tool":
-                raise ValueError("history 中 tool 结果不能没有前置工具调用")
-            elif clone.role == "assistant" and clone.tool_call is not None:
-                call = clone.tool_call
-                if call.call_id in seen_call_ids:
-                    raise ValueError("history 不得复用 tool_call_id")
-                seen_call_ids.add(call.call_id)
-                pending_call = call
-            copied.append(clone)
-
-        if pending_call is not None:
-            raise ValueError("history 中 assistant 工具调用缺少配对结果")
-        return copied, seen_call_ids
+        if any(not isinstance(message, Message) for message in history):
+            raise ValueError("history 只能包含 Message")
+        copied = [message.model_copy(deep=True) for message in history]
+        return copied, validate_tool_history(copied)

@@ -35,8 +35,11 @@ class ToolDefinition:
     handler: Callable[[BaseModel], Any]
     timeout_seconds: float = 2.0
     max_retries: int = 0
+    read_only: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.read_only) is not bool:
+            raise TypeError("read_only 必须为布尔值")
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("tool name cannot be empty")
         if not isinstance(self.description, str) or not self.description.strip():
@@ -107,6 +110,22 @@ class ToolExecutor:
             raise TypeError("retry_enabled 必须是真正的 bool")
         self._registry = registry
         self._retry_enabled = retry_enabled
+
+    def is_read_only(self, call: ToolCall) -> bool:
+        """只有本地登记的只读工具可以并行或在失败后重规划。"""
+        definition = self._registry.get(call.name)
+        return definition is not None and definition.read_only
+
+    def execute_many(self, calls: tuple[ToolCall, ...], *, workers: int) -> tuple[ToolResult, ...]:
+        """仅并行独立的只读批次，按提交顺序配对；串行工具由调用方单独调度。"""
+        if not calls or type(workers) is not int or not 1 <= workers <= 8:
+            raise ValueError("工具批次不能为空，并发数必须在 1 到 8 之间")
+        if len(calls) == 1:
+            return (self.execute(calls[0]),)
+        if not all(self.is_read_only(call) for call in calls):
+            raise ValueError("同批只允许已登记的只读工具")
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="kaiji-read") as pool:
+            return tuple(pool.map(self.execute, calls))
 
     def execute(self, call: ToolCall) -> ToolResult:
         """执行一次逻辑工具调用，并返回成功输出或结构化失败。"""

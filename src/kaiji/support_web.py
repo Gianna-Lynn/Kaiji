@@ -1,4 +1,7 @@
 """为每条网页连接隔离 MCP 会话和待确认草稿。"""
+import asyncio
+from contextlib import suppress
+from threading import Event
 import os
 import sys
 from pathlib import Path
@@ -40,6 +43,62 @@ async def replay(socket, database):
             await socket.send_json({"status": "no_draft"})
 
 
+async def live_conversation(socket, registry, database, ledger):
+    """按步推送进度。运行期间只接受取消，断开时等当前工具释放资源。"""
+    from kaiji.support import SupportSession
+
+    loop = asyncio.get_running_loop()
+    cancel = Event()
+
+    def progress(event):
+        """在执行器线程与网页之间施加背压，断开后停止后续动作。"""
+        if cancel.is_set():
+            return
+        sent = asyncio.run_coroutine_threadsafe(socket.send_json({"progress": event}), loop)
+        try:
+            sent.result(timeout=5)
+        except Exception:
+            sent.cancel()
+            cancel.set()
+
+    session = SupportSession(registry, database, ledger, progress=progress, cancel=cancel)
+    await socket.send_json({"ready": True})
+    incoming = asyncio.create_task(socket.receive_text())
+    work = None
+    try:
+        while True:
+            message = await incoming
+            if not message.strip() or len(message) > 4000:
+                await socket.close(code=1008)
+                return
+            incoming = asyncio.create_task(socket.receive_text())
+            if message == "/cancel":
+                continue
+            cancel.clear()
+            work = asyncio.create_task(session.turn(message))
+            while not work.done():
+                await asyncio.wait((work, incoming), return_when=asyncio.FIRST_COMPLETED)
+                if incoming.done():
+                    if incoming.result() != "/cancel":
+                        await socket.close(code=1008)
+                        return
+                    cancel.set()
+                    incoming = asyncio.create_task(socket.receive_text())
+            reply = work.result()
+            reply.pop("trace", None)
+            ids = reply.get("draft", {}).get("evidence_ids", [])
+            reply["sources"] = [e for key, e in session.evidence.items()
+                                if key in ids or e["url"] in (reply.get("answer") or "")]
+            await socket.send_json(reply)
+    finally:
+        cancel.set()
+        incoming.cancel()
+        with suppress(asyncio.CancelledError, WebSocketDisconnect):
+            await incoming
+        if work is not None and not work.done():
+            await work
+
+
 def mount_support(app, server, database, ledger):
     """挂载本地网页与实时、回放两种会话入口。"""
     @app.get("/support", include_in_schema=False)
@@ -58,22 +117,9 @@ def mount_support(app, server, database, ledger):
             if mode == "replay":
                 await replay(socket, database.with_name("replay-" + database.name))
             elif mode == "live" and server and os.getenv("DEEPSEEK_API_KEY"):
-                from kaiji.support import SupportSession
                 from kaiji.support_mcp import open_registry
                 async with open_registry(sys.executable, server) as registry:
-                    session = SupportSession(registry, database, ledger)
-                    await socket.send_json({"ready": True})
-                    while True:
-                        message = await socket.receive_text()
-                        if not message.strip() or len(message) > 4000:
-                            await socket.close(code=1008)
-                            return
-                        reply = await session.turn(message)
-                        reply.pop("trace", None)
-                        ids = reply.get("draft", {}).get("evidence_ids", [])
-                        reply["sources"] = [e for key,e in session.evidence.items()
-                                            if key in ids or e["url"] in (reply.get("answer") or "")]
-                        await socket.send_json(reply)
+                    await live_conversation(socket, registry, database, ledger)
             else:
                 await socket.send_json({"error": "实时模式需要配置文档服务和 DeepSeek 密钥。"})
                 await socket.close()

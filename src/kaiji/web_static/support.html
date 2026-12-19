@@ -2,9 +2,9 @@
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kaiji · 技术支持</title><link rel="stylesheet" href="/static/style.css">
 <style>article,details{background:white;padding:1rem;border-radius:.6rem;margin:1rem 0;overflow-wrap:anywhere}pre{white-space:pre-wrap}button,select,input{padding:.55rem}input{width:min(65%,32rem)}button{cursor:pointer}</style>
-<main class="shell"><header><small>KAIJI / 技术支持</small><h1>Python 支持工单</h1>
+<main class="shell"><header><small>KAIJI / 技术支持</small><h1>Python 报错排查</h1>
 <label>会话模式 <select id="mode"><option value="replay">录制回放 · 无需密钥</option><option value="live">实时助手 · DeepSeek</option></select></label>
 <button id="restart">重新开始</button></header><section id="log" aria-live="polite"></section>
 <p id="state" role="status"></p><form><input aria-label="问题" maxlength="4000" placeholder="输入 Python 版本或问题"><button id="send">发送</button></form>
-<div><button id="confirm" hidden>确认建单</button> <button id="reject" hidden>取消草稿</button></div></main>
+<div><button id="cancel" hidden>取消后续步骤</button> <button id="confirm" hidden>确认建单</button> <button id="reject" hidden>取消草稿</button></div></main>
 <script src="/static/support.js"></script></html>

@@ -22,13 +22,13 @@ PROMPT = """你是 Python 软件支持助手，文档覆盖 Python 3.11 与 3.12
 如果版本差异会影响答案而用户未给出版本，先追问版本并结束本轮。
 资料查证使用 search_docs，然后用 get_evidence 读取最相关段落，正式答复链接到刚回查的原文。
 证据不足且无法通过澄清解决，或用户要求升级时，用 propose_ticket 提交草稿并结束本轮。
-草稿只包含用户提供的事实和回查过的证据编号。不要声称工单已创建。每步只选一个工具。"""
+草稿只包含用户提供的事实和回查过的证据编号。不要声称工单已创建。可以同时调用多个独立的只读工具。草稿必须单独提交。工具失败后可以改变查询，禁止引用失败内容。"""
 
 
 class SupportSession:
     """管理只读推理、待确认草稿和可重复的用户确认。"""
 
-    def __init__(self, registry, database: Path, ledger: Path, review: str = "off"):
+    def __init__(self, registry, database: Path, ledger: Path, review: str = "off", *, progress=None, cancel=None):
         self.database = database
         self.ledger = ledger
         self.review = review
@@ -43,9 +43,11 @@ class SupportSession:
         config = OpenAICompatibleConfig(base_url="https://api.deepseek.com", model="deepseek-flash",
                                         api_key_env="DEEPSEEK_API_KEY", system_prompt=PROMPT,
                                         max_tokens=4096, thinking="enabled", timeout_seconds=120,
-                                        multi_call_policy="first_then_replan")
+                                        multi_call_policy="batch")
         provider = OpenAICompatibleProvider(config, registry, transport=MeteredTransport(Budget(ledger)))
-        self.chat = ChatSession(uuid4().hex, AgentRuntime(provider, ToolExecutor(registry), max_steps=7))
+        runtime = AgentRuntime(provider, ToolExecutor(registry), max_steps=7, max_calls=12,
+                               max_tokens=80_000, replan_reads=True, progress=progress, cancel=cancel)
+        self.chat = ChatSession(uuid4().hex, runtime)
 
     async def turn(self, text: str):
         """只接受界面层的确认命令，模型没有执行写入的工具。"""

@@ -81,5 +81,5 @@ async def open_registry(python: str, server: Path):
             if set(tool.inputSchema["properties"]) != expected:
                 raise ValueError(f"MCP 工具输入契约与本地不一致 {name}")
             registry.register(ToolDefinition(name, tool.description, arguments, result,
-                                             handler(name), timeout_seconds=16))
+                                             handler(name), timeout_seconds=16, read_only=True))
         yield registry

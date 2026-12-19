@@ -13,17 +13,25 @@ function connect() {
   const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/support/" + $("#mode").value);
   socket = ws;
   log.replaceChildren();
+  $("#cancel").hidden = true;
   next = ""; ready = false;
   input.hidden = replay; input.value = "";
   $("#send").disabled = true;
   $("#send").textContent = replay ? "发送录制问题" : "发送";
   $("#confirm").hidden = $("#reject").hidden = true;
   state.textContent = "正在连接…";
-  ws.onclose = () => { if (ws === socket) { ready = false; $("#send").disabled = true;
+  ws.onclose = () => { if (ws === socket) { ready = false; $("#cancel").hidden = true; $("#send").disabled = true;
     $("#confirm").hidden = $("#reject").hidden = true; state.textContent += " 会话已结束，可重新开始。"; } };
   ws.onmessage = event => {
     if (ws !== socket) return;
     const data = JSON.parse(event.data);
+    if (data.progress) {
+      const {step, phase, tools} = data.progress;
+      state.textContent = "第 " + step + " 步 · " + (phase === "model" ? "模型决策中" : tools.join("、"));
+      $("#cancel").hidden = false;
+      return;
+    }
+    $("#cancel").hidden = true;
     ready = true;
     if (data.error) {state.textContent = data.error; return;}
     if (data.prompt || data.ready) {
@@ -31,7 +39,7 @@ function connect() {
     }
     const card = show(log, "article", "");
     show(card, "strong", data.ticket_id ? "工单 " + data.ticket_id : ({
-      needs_version:"等待补充版本", completed:"支持答复", invalid_draft:"证据不足，草稿已拦截",
+      cancelled:"已取消后续步骤", call_limit:"工具次数已达上限", token_limit:"模型用量达到上限", needs_version:"等待补充版本", completed:"支持答复", invalid_draft:"证据不足，草稿已拦截",
       rejected:"草稿已取消", awaiting_confirmation:"工单草稿 · 等待确认", no_draft:"没有待确认草稿"
     }[data.status] || data.status));
     if (data.answer) show(card, "pre", data.answer);
@@ -57,6 +65,11 @@ $("form").onsubmit = event => {
   event.preventDefault();
   if ($("#mode").value === "replay") send("next",next);
   else if (input.value.trim()) {send(input.value.trim(),input.value); input.value = "";}
+};
+$("#cancel").onclick = () => {
+  if (socket.readyState === WebSocket.OPEN) socket.send("/cancel");
+  $("#cancel").hidden = true;
+  state.textContent = "正在等待当前调用结束…";
 };
 $("#confirm").onclick = () => send("/confirm","确认建单");
 $("#reject").onclick = () => send("/reject","取消草稿");
