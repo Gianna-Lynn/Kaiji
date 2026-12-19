@@ -50,7 +50,7 @@ def _ask_json(instruction, payload, schema, ledger, role, prior_answer):
         ])
     started = perf_counter()
     try:
-        with httpx.Client(transport=MeteredTransport(Budget(ledger)), timeout=120) as client:
+        with httpx.Client(transport=MeteredTransport(Budget(ledger), retry_connect=True), timeout=120) as client:
             response = client.post("https://api.deepseek.com/chat/completions", json=body,
                                    headers={"Authorization": "Bearer " + key})
             response.raise_for_status()

@@ -11,17 +11,18 @@ from pathlib import Path
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from kaiji.tools import ToolDefinition, ToolExecutionError, ToolRegistry
+from kaiji.trust import checked_source
 
 
 class SearchArgs(BaseModel):
     """查询及用户提供的软件版本。"""
 
     model_config = ConfigDict(extra="forbid")
-    query: str = Field(min_length=1)
-    version: str | None = None
+    query: str = Field(min_length=1, max_length=1024)
+    version: str | None = Field(default=None, max_length=20)
     k: int = Field(default=3, ge=1, le=20, strict=True)
 
 
@@ -29,7 +30,7 @@ class EvidenceArgs(BaseModel):
     """回查搜索工具返回的稳定编号。"""
 
     model_config = ConfigDict(extra="forbid")
-    evidence_id: str = Field(min_length=1)
+    evidence_id: str = Field(min_length=1, max_length=128)
 
 
 class Evidence(EvidenceArgs):
@@ -39,6 +40,12 @@ class Evidence(EvidenceArgs):
     text: str
     url: str
     title: str
+
+    @model_validator(mode="before")
+    @classmethod
+    def original(cls, data):
+        """互不信任的传输适配器都要经过同一段落校验。"""
+        return checked_source(data)
 
 
 class SearchResults(BaseModel):
@@ -114,25 +121,37 @@ def bind_tool(loop, client, name):
             raise ToolExecutionError(f"MCP 连接或等待失败 {type(exc).__name__}", retryable=True) from exc
         if response.isError:
             raise ToolExecutionError(f"MCP 工具返回错误 {name}", retryable=False)
-        data = response.structuredContent
-        if not isinstance(data, dict):
-            raise ToolExecutionError("MCP 响应缺少结构化数据", retryable=False)
-        if name == "get_evidence":
-            if data.get("evidence_id") != args.evidence_id:
-                raise ToolExecutionError("回查证据编号不一致", retryable=False)
-            return data
-        hits = []
-        for version, matches in data.items():
-            if args.version and not (version == args.version or version.startswith(args.version + ".")):
-                raise ToolExecutionError("搜索版本不一致", retryable=False)
-            if not isinstance(matches, list) or len(matches) > args.k:
-                raise ToolExecutionError("搜索结果数量不合法", retryable=False)
-            for hit in matches:
-                if hit.get("version", version) != version:
-                    raise ToolExecutionError("命中版本不一致", retryable=False)
-                hits.append(Evidence(version=version, **{k: hit[k] for k in ("text", "url", "title", "evidence_id")}))
-        return {"hits": hits}
+        try:
+            return _extract(name, args, response.structuredContent)
+        except (TypeError, ValueError, KeyError, AttributeError, UnicodeError):
+            # 脱敏错误面向后续模型，禁止透传远端数据或 Pydantic 的原始输入。
+            raise ToolExecutionError("MCP 文档未通过结构或来源核对", retryable=False) from None
     return invoke
+
+
+def _extract(name: str, args, data):
+    """只组装受许可的字段，不将远程额外描述带入模型。"""
+    if not isinstance(data, dict):
+        raise ToolExecutionError("MCP 响应缺少结构化数据", retryable=False)
+    if name == "get_evidence":
+        if data.get("evidence_id") != args.evidence_id:
+            raise ToolExecutionError("回查证据编号不一致", retryable=False)
+        return checked_source(data)
+    if len(data) > 2 or set(data) - {"3.11.0", "3.12.0"}:
+        raise ValueError("未知文档版本")
+    hits = []
+    for version, matches in data.items():
+        if args.version and not (version == args.version or version.startswith(args.version + ".")):
+            raise ToolExecutionError("搜索版本不一致", retryable=False)
+        if not isinstance(matches, list) or len(matches) > args.k:
+            raise ToolExecutionError("搜索结果数量不合法", retryable=False)
+        for hit in matches:
+            if hit.get("version", version) != version:
+                raise ToolExecutionError("命中版本不一致", retryable=False)
+            hits.append(Evidence(version=version, **{k: hit[k] for k in ("text", "url", "title", "evidence_id")}))
+    if len(hits) != len({e.evidence_id for e in hits}):
+        raise ValueError("重复证据编号")
+    return {"hits": hits}
 
 
 @asynccontextmanager

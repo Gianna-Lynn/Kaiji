@@ -109,12 +109,31 @@ async def live_conversation(socket, registry, database, ledger, *, memory=None, 
             await work
 
 
+def same_local_origin(socket: WebSocket) -> bool:
+    """浏览器只允许本机同源升级。拒绝用户名、缺省来源、跨端口和畸形地址。"""
+    try:
+        origin = urlsplit(socket.headers.get("origin", ""))
+        expected = "https" if socket.url.scheme == "wss" else "http"
+        return (origin.scheme == expected and origin.netloc == socket.headers.get("host")
+                and origin.hostname in {"127.0.0.1", "localhost", "::1"}
+                and not origin.path and not origin.query and not origin.fragment
+                and origin.username is None and origin.password is None
+                and (origin.port is None or 1 <= origin.port <= 65535))
+    except ValueError:
+        return False
+
+
 def mount_support(app, server, database, ledger):
     """挂载本地网页与实时、回放两种会话入口。"""
     @app.get("/support", include_in_schema=False)
     def page(request: Request):
         """为本机浏览器分配随机、仅 HTTP 可读的资料标识。"""
-        response = FileResponse(STATIC / "support.html")
+        response = FileResponse(STATIC / "support.html", headers={
+            "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+            "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                       "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        })
         if not re.fullmatch(r"[a-f0-9]{64}", request.cookies.get("kaiji_profile", "")):
             response.set_cookie("kaiji_profile", secrets.token_hex(32), httponly=True,
                                 samesite="strict", max_age=30 * 86400)
@@ -122,8 +141,8 @@ def mount_support(app, server, database, ledger):
 
     @app.websocket("/api/support/{mode}")
     async def conversation(socket: WebSocket, mode: str):
-        origin = urlsplit(socket.headers.get("origin", ""))
-        if origin.netloc != socket.headers.get("host") or origin.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        owner = socket.cookies.get("kaiji_profile", "")
+        if not same_local_origin(socket) or not re.fullmatch(r"[a-f0-9]{64}", owner):
             await socket.close(code=1008)
             return
         await socket.accept()
@@ -139,10 +158,8 @@ def mount_support(app, server, database, ledger):
                     await socket.close(code=1008)
                     return
                 async with open_registry(sys.executable, server) as registry:
-                    owner = socket.cookies.get("kaiji_profile", "")
-                    memory = (MemoryStore(database.with_name("web-memory.sqlite"), owner)
-                              if re.fullmatch(r"[a-f0-9]{64}", owner) else None)
-                    approvals = Approvals(database, owner, "web") if memory else None
+                    memory = MemoryStore(database.with_name("web-memory.sqlite"), owner)
+                    approvals = Approvals(database, owner, "web")
                     await live_conversation(socket, registry, database, ledger, memory=memory,
                                             strategy=strategy, approvals=approvals)
             else:

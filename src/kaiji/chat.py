@@ -33,12 +33,16 @@ SYSTEM_PROMPT = (
 class ChatSession:
     """为一个 session_id 保存已完成对话，并隔离其 Runtime 实例。"""
 
-    def __init__(self, session_id: str, runtime: AgentRuntime) -> None:
+    def __init__(self, session_id: str, runtime: AgentRuntime, *, defer_commit: bool = False) -> None:
         """创建会话；会话标识必须是非空字符串。"""
 
         self._validate_session_id(session_id)
         self._session_id = session_id
         self._runtime = runtime
+        if type(defer_commit) is not bool:
+            raise TypeError("延迟提交必须是布尔值")
+        self._defer = defer_commit
+        self._pending: list[Message] = []
         self._history: list[Message] = []
 
     @property
@@ -63,16 +67,26 @@ class ChatSession:
     def turn(self, question: str) -> RunResult:
         """执行一轮；只有 completed 结果才追加到已提交历史。"""
 
+        self._pending = []
         result = self._runtime.run(question, history=self.history)
         if result.stop_reason == StopReason.COMPLETED:
-            self._history.extend(
-                message.model_copy(deep=True) for message in result.messages
-            )
+            self._pending = [message.model_copy(deep=True) for message in result.messages]
+            if not self._defer:
+                self.resolve(True)
         return result
+
+    def resolve(self, accept: bool) -> None:
+        """经应用核验后才提交完整消息组，拒绝或异常时只丢弃候选组。"""
+        if type(accept) is not bool:
+            raise TypeError("历史提交决策必须为布尔值")
+        if accept:
+            self._history.extend(self._pending)
+        self._pending.clear()
 
     def reset(self) -> None:
         """清空当前会话历史，不影响其他会话。"""
 
+        self._pending.clear()
         self._history.clear()
         if self._runtime.context:
             self._runtime.context.reset()

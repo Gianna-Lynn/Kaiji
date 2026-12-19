@@ -148,3 +148,38 @@ def test_measured_calls_are_not_counted_twice():
     for trace in traces[2:]:
         assert {"research", "verifier"} <= {e.name for e in trace.events if e.kind == "role"}
         assert "transport/deepseek" in trace.tree()
+
+
+@pytest.mark.parametrize("case,attempts,retained", [
+    ("connect", 2, 0), ("persistent", 2, 0), ("read", 1, 2_129_920), ("write", 1, 2_129_920),
+])
+def test_connect_retry_is_pre_send_only(tmp_path, monkeypatch, case, attempts, retained):
+    """仅建连失败可再试一次，读写错误不得重新发出请求。"""
+    budget = Budget(tmp_path / "ledger")
+    transport = MeteredTransport(budget, retry_connect=True)
+    request = httpx.Request("POST", "https://api.deepseek.com/chat/completions", json={
+        "model": "deepseek-flash", "thinking": {"type": "enabled"},
+        "reasoning_effort": "max", "max_tokens": 4096})
+    calls = []
+
+    def send(self, req):
+        calls.append(req)
+        if case == "connect" and len(calls) == 2:
+            return httpx.Response(200, json={"usage": {"prompt_tokens": 10, "completion_tokens": 4}})
+        exc = {"connect": httpx.ConnectError, "persistent": httpx.ConnectTimeout,
+               "read": httpx.ReadTimeout, "write": httpx.WriteError}[case]
+        raise exc("模拟故障")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", send)
+    recorder = Recorder()
+    with observe("turn", "single", root=recorder):
+        if case == "connect":
+            assert transport.handle_request(request).status_code == 200
+        else:
+            with pytest.raises(httpx.TransportError):
+                transport.handle_request(request)
+    stats = aggregate([recorder.snapshot()])
+    assert stats["calls"] == budget.summary()["requests"] == len(calls) == attempts
+    assert stats["connection_retries"] == attempts - 1
+    assert stats["reserved"] == budget.summary()["reserved"] == retained
+    assert stats["micro_cny"] == budget.summary()["settled"] == (52 if case == "connect" else 0)

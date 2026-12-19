@@ -203,6 +203,7 @@ def aggregate(traces: list[Timeline]) -> dict:
         "cache_ratio": sum(e.cache_read for e in cached) / known_input if known_input else None,
         "micro_cny": sum(e.micro_cny or 0 for e in calls), "reserved": sum(e.reserved or 0 for e in calls),
         "tools": sum(e.kind == "tool" for e in events),
+        "connection_retries": sum(e.attempts == 2 for e in calls),
         "retries": sum(max(0, (e.attempts or 0) - 1) for e in events if e.kind == "tool"),
         "affected_turns": sum(any(e.state not in NORMAL for e in t.events) for t in traces),
         "error_events": dict(Counter(e.state for e in events if e.state not in NORMAL)),

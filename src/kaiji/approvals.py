@@ -12,6 +12,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from kaiji.support_tickets import TicketDraft, write_ticket
+from kaiji.trust import checked_source
 
 
 class Approvals:
@@ -53,6 +54,15 @@ class Approvals:
             row = db.execute("SELECT * FROM approvals WHERE scope=?", (self.scope,)).fetchone()
         return row
 
+    @staticmethod
+    def _restore(row):
+        """恢复与写入之前都要重新校验引用和正文。"""
+        draft = TicketDraft.model_validate_json(row["draft"])
+        sources = [checked_source(source) for source in json.loads(row["sources"])]
+        if tuple(s["evidence_id"] for s in sources) != draft.evidence_ids:
+            raise ValueError("工单证据与草稿不一致")
+        return draft, sources
+
     def _view(self, row) -> dict:
         """只把实际展示过的修订号绑定到此连接的下一次用户操作。"""
         if row is None:
@@ -63,9 +73,9 @@ class Approvals:
             return {"status": "created", "ticket_id": row["ticket_id"]}
         if row["status"] != "pending":
             return {"status": row["status"]}
+        draft, sources = self._restore(row)
         return {"status": "awaiting_confirmation", "revision": row["revision"],
-                "expires": row["expires"], "sources": json.loads(row["sources"]),
-                "draft": TicketDraft.model_validate_json(row["draft"]).model_dump(mode="json")}
+                "expires": row["expires"], "sources": sources, "draft": draft.model_dump(mode="json")}
 
     def resume(self) -> dict:
         """重新展示当前线程的草稿、终态或已写入编号。"""
@@ -81,7 +91,7 @@ class Approvals:
         for key in draft.evidence_ids:
             if key not in evidence or evidence[key].get("evidence_id") != key:
                 raise ValueError("未知工单证据")
-            sources.append(evidence[key])
+            sources.append(checked_source(evidence[key]))
         with self.transaction() as db:
             previous = self._read(db)
             if previous and previous["status"] == "pending":
@@ -114,7 +124,7 @@ class Approvals:
             if command == "/reject":
                 db.execute("UPDATE approvals SET status='rejected' WHERE scope=?", (self.scope,))
             elif command == "/confirm":
-                draft = TicketDraft.model_validate_json(row["draft"])
+                draft, _ = self._restore(row)
                 ticket_id = write_ticket(db, row["revision"], draft)
                 db.execute("UPDATE approvals SET status='created',ticket_id=? WHERE scope=?",
                            (ticket_id, self.scope))

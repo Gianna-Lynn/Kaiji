@@ -33,6 +33,21 @@ class Memory:
     importance: int
 
 
+def valid_memory(item: Memory) -> bool:
+    """跨进程读取也检查来源、期限和键值语义，防止损坏记录进入提示。"""
+    if (item.source != "user_confirmed" or not isinstance(item.key, str) or not isinstance(item.value, str)
+            or any(type(n) is not int for n in (item.importance, item.updated, item.expires))
+            or not 1 <= item.importance <= 3 or not DAY <= item.expires - item.updated <= DAY * 365):
+        return False
+    if item.key in ENVIRONMENT:
+        return re.fullmatch(ENVIRONMENT[item.key], item.value) is not None
+    match = re.fullmatch(CASE, item.value)
+    if not match:
+        return False
+    module, error, _, version = match.groups()
+    return item.key == f"case.{module}.{error}.{version}"
+
+
 def candidates(text: str) -> dict[str, str]:
     """只识别无歧义的候选，拒绝自动把比较题、否定句当成偏好。"""
     result = {}
@@ -95,7 +110,7 @@ class MemoryStore:
             db.execute("DELETE FROM memories WHERE owner=? AND expires<=?", (self._owner, int(self._clock())))
             rows = db.execute("""SELECT key,value,source,updated,expires,importance
                                  FROM memories WHERE owner=? ORDER BY key""", (self._owner,))
-            return [Memory(*row) for row in rows]
+            return [item for row in rows if valid_memory(item := Memory(*row))]
 
     def forget(self, key: str) -> bool:
         """精确删除当前用户的一项记忆。"""

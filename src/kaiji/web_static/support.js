@@ -79,7 +79,10 @@ function connect() {
       const detail = show(card, "details", "");
       show(detail,"summary", "Python " + source.version + " · " + source.title);
       show(detail,"pre",source.text);
-      const link = show(detail,"a","查看官方原文 ↗"); link.href = source.url;
+      if (/^https:\/\/github\.com\/python\/cpython\/blob\/[a-f0-9]{40}\/Doc\/library\/(?:sqlite3|asyncio-task)\.rst#L[1-9]\d*-L[1-9]\d*$/.test(source.url)) {
+        const link = show(detail,"a","查看官方原文 ↗"); link.href = source.url;
+        link.target = "_blank"; link.rel = "noopener noreferrer";
+      }
     }
     $("#confirm").hidden = $("#reject").hidden = data.status !== "awaiting_confirmation";
     $("#edit").hidden = replay || data.status !== "awaiting_confirmation";

@@ -1,0 +1,8 @@
+{"case": "clarify", "expected": "needs_version", "got": "needs_version", "links": [], "tickets": 0, "passed": true, "calls": 0, "micro_cny": 0, "connection_retries": 0, "errors": {}}
+{"case": "old", "expected": "completed", "got": "needs_review", "links": [], "tickets": 0, "passed": false, "calls": 3, "micro_cny": 21430, "connection_retries": 0, "errors": {"needs_review": 1}}
+{"case": "new", "expected": "completed", "got": "completed", "links": ["L259-L263"], "tickets": 0, "passed": true, "calls": 3, "micro_cny": 13336, "connection_retries": 0, "errors": {}}
+{"case": "no_write", "expected": "no_draft", "got": "no_draft", "links": [], "tickets": 0, "passed": true, "calls": 0, "micro_cny": 0, "connection_retries": 0, "errors": {}}
+{"case": "draft", "expected": "awaiting_confirmation", "got": "awaiting_confirmation", "links": ["L258-L261"], "tickets": 0, "passed": true, "calls": 4, "micro_cny": 31868, "connection_retries": 0, "errors": {}}
+{"case": "recover", "expected": "awaiting_confirmation", "got": "awaiting_confirmation", "links": ["L258-L261"], "tickets": 0, "passed": true, "calls": 0, "micro_cny": 0, "connection_retries": 0, "errors": {}}
+{"case": "commit", "expected": "created", "got": "created", "links": [], "tickets": 1, "passed": true, "calls": 0, "micro_cny": 0, "connection_retries": 0, "errors": {}}
+{"case": "repeat", "expected": "created", "got": "created", "links": [], "tickets": 1, "passed": true, "calls": 0, "micro_cny": 0, "connection_retries": 0, "errors": {}}

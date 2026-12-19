@@ -7,6 +7,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 
+from kaiji.trust import safe_text
+
 
 class TicketDraft(BaseModel):
     """保存用户实际确认的环境、问题与本轮已经取得的引用编号。"""
@@ -15,6 +17,14 @@ class TicketDraft(BaseModel):
     question: StrictStr = Field(min_length=1, max_length=4000)
     environment: StrictStr = Field(min_length=1, max_length=512)
     evidence_ids: tuple[StrictStr, ...] = Field(default=(), max_length=20)
+
+    @field_validator("question", "environment")
+    @classmethod
+    def validate_text(cls, text: str) -> str:
+        """工单是持久数据，拒绝含凭证和控制符的文本。"""
+        if not safe_text(text):
+            raise ValueError("请删除敏感字段")
+        return text
 
     @field_validator("evidence_ids")
     @classmethod

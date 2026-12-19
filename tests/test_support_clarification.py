@@ -23,5 +23,6 @@ def test_chinese_version_followup_preserves_question(tmp_path, followup, version
     session.chat = SimpleNamespace(turn=capture)
     question = "我用sqlite3.connect报错了"
     assert asyncio.run(session.turn(question))["status"] == "needs_version"
-    assert asyncio.run(session.turn(followup))["status"] == "completed"
+    # 模型替身没有给出任何引用，澄清信息应被正确送达，答案仍须拦截。
+    assert asyncio.run(session.turn(followup))["status"] == "needs_review"
     assert session.version == version and calls == [f"{question}\n用户补充：{followup}"]

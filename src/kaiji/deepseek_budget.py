@@ -1,6 +1,7 @@
 """为串行或并发评测持久预留人民币预算，网络结果不明确时保留整笔预留。"""
 
 import sqlite3
+import time
 import json
 import httpx
 from contextlib import closing
@@ -70,7 +71,10 @@ class Budget:
 class MeteredTransport(httpx.BaseTransport):
     """在现有 Provider 的 HTTP 边界预留，同一实验账本覆盖所有角色。"""
 
-    def __init__(self, budget: Budget):
+    def __init__(self, budget: Budget, *, retry_connect: bool = False):
+        if type(retry_connect) is not bool:
+            raise TypeError("重连开关必须是布尔值")
+        self.retry_connect = retry_connect
         self.budget = budget
 
     def handle_request(self, request):
@@ -83,15 +87,25 @@ class MeteredTransport(httpx.BaseTransport):
         if (body.get("thinking") != {"type": "enabled"} or body.get("reasoning_effort") != "max"
                 or body.get("stream", False) is not False or body.get("n", 1) != 1):
             raise ValueError("只计量 Flash Max 单候选非流式请求")
-        with observe("transport", "deepseek") as event:
-            try:
-                return self._send(request, body, event)
-            except BudgetExhausted:
-                event["state"] = "budget_exhausted"
-                raise
-            except httpx.TransportError:
-                event["state"] = "network_error"
-                raise
+        # 仅在连接未建立且正文还没有发出时，允许一次独立预留的重连。
+        for attempt in (1, 2):
+            if attempt == 2:
+                time.sleep(0.2)
+            with observe("transport", "deepseek") as event:
+                event["attempts"] = attempt
+                try:
+                    return self._send(request, body, event)
+                except BudgetExhausted:
+                    event["state"] = "budget_exhausted"
+                    raise
+                except (httpx.ConnectError, httpx.ConnectTimeout):
+                    event["state"] = "network_error"
+                    if not self.retry_connect or attempt == 2:
+                        raise
+                except httpx.TransportError:
+                    event["state"] = "network_error"
+                    raise
+        raise AssertionError("重连状态机异常")
 
     def _send(self, request, body, event):
         """跟踪同一笔预留与结算，避免用并发账本差额估算单次请求。"""

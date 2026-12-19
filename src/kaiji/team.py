@@ -40,7 +40,7 @@ class Plan:
 def plan_for(question: str, version: str | None) -> Plan:
     """识别显式跨版本请求与工单意图，否定词优先。"""
     versions = tuple(dict.fromkeys(VERSION.findall(question))) or ((version,) if version else ())
-    wants = re.search(r"建单|创建工单|生成工单|草拟工单|起草工单|准备工单|create (?:a )?ticket", question, re.I)
+    wants = re.search(r"建(?:一)?单|创建工单|生成工单|草拟工单|起草工单|准备工单|create (?:a )?ticket", question, re.I)
     denied = re.search(r"不要|无需|不必|取消|暂不|不想|don't|do not", question, re.I)
     return Plan(versions=versions, ticket=bool(wants and not denied))
 
@@ -103,7 +103,7 @@ class SupportTeam:
                                         api_key_env="DEEPSEEK_API_KEY", system_prompt=prompt,
                                         max_tokens=4096, thinking="enabled", timeout_seconds=120,
                                         multi_call_policy="batch")
-        model = OpenAICompatibleProvider(config, self.reads, transport=MeteredTransport(Budget(self.ledger)))
+        model = OpenAICompatibleProvider(config, self.reads, transport=MeteredTransport(Budget(self.ledger), retry_connect=True))
         runtime = AgentRuntime(model, ToolExecutor(self.reads), max_steps=5, max_calls=8, max_tokens=60000,
                                replan_reads=True, context=ContextBuilder(ContextPolicy(mode="full")), cancel=self.cancel,
                                progress=self.progress)

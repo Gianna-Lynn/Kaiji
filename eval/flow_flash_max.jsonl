@@ -1,0 +1,8 @@
+{"case": "clarify", "expected": "needs_version", "got": "needs_version", "links": [], "tickets": 0, "passed": true, "calls": 0, "micro_cny": 0}
+{"case": "old", "expected": "completed", "got": "completed", "links": ["L258-L261"], "tickets": 0, "passed": true, "calls": 3, "micro_cny": 24974}
+{"case": "new", "expected": "completed", "got": "completed", "links": ["L259-L263"], "tickets": 0, "passed": true, "calls": 3, "micro_cny": 31572}
+{"case": "no_write", "expected": "no_draft", "got": "no_draft", "links": [], "tickets": 0, "passed": true, "calls": 0, "micro_cny": 0}
+{"case": "draft", "expected": "awaiting_confirmation", "got": "model_failed", "links": [], "tickets": 0, "passed": false, "calls": 4, "micro_cny": 43586}
+{"case": "recover", "expected": "awaiting_confirmation", "got": "no_draft", "links": [], "tickets": 0, "passed": false, "calls": 0, "micro_cny": 0}
+{"case": "commit", "expected": "created", "got": "no_draft", "links": [], "tickets": 0, "passed": false, "calls": 0, "micro_cny": 0}
+{"case": "repeat", "expected": "created", "got": "no_draft", "links": [], "tickets": 0, "passed": false, "calls": 0, "micro_cny": 0}
