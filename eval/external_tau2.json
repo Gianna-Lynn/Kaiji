@@ -1,0 +1,315 @@
+{
+  "source": "b5ddab02bc925898fdeb4151ddddca78b7fe7c46",
+  "upstream": "17e07b1da2bbc0cadfddeea36412686e0604127b",
+  "artifact_sha256": {
+    "eval/tau2_retail_results.json": "10120a74952ed5e34224e6a27f2ba3c77d90e9e000c3a0ba0cec4a8797d60c6c",
+    "eval/tau2_replan_results.json": "9c1314b425d7cd24429ea7d8e65caa200416a795fecaf4ba09befd909c7bca60",
+    "eval/tau2_holdout_results.json": "9ede7fc1f0b5dcb626083c62c8b27592d438b5ddb2ab02a980b58fc747f01557"
+  },
+  "rows": [
+    {
+      "batch": "retail",
+      "agent": "kaiji",
+      "task_id": "0",
+      "reward": 0.0,
+      "breakdown": {
+        "DB": 0.0,
+        "NL_ASSERTION": 1.0
+      },
+      "request_count": 6,
+      "usage": {
+        "input": 21446,
+        "output": 441
+      },
+      "raw_sha256": "d797cdac35c9508f056c502c1ad1f093597870f18a0c10c918b22fd490c47906"
+    },
+    {
+      "batch": "retail",
+      "agent": "kaiji",
+      "task_id": "1",
+      "reward": 0.0,
+      "breakdown": {
+        "DB": 0.0,
+        "NL_ASSERTION": 1.0
+      },
+      "request_count": 6,
+      "usage": {
+        "input": 21888,
+        "output": 480
+      },
+      "raw_sha256": "62af51b02ad1ae505cc3ca9c0801988a798db367d4970491d5c0286db73a2503"
+    },
+    {
+      "batch": "retail",
+      "agent": "kaiji",
+      "task_id": "2",
+      "reward": 0.0,
+      "breakdown": {
+        "DB": 0.0,
+        "NL_ASSERTION": 0.0
+      },
+      "request_count": 6,
+      "usage": {
+        "input": 16235,
+        "output": 477
+      },
+      "raw_sha256": "3b2729dc38bf1320da336590d7aeaf631cc4b69ca10b57f20bc97f6d0bb531a4"
+    },
+    {
+      "batch": "retail",
+      "agent": "kaiji",
+      "task_id": "3",
+      "reward": 0.0,
+      "breakdown": {
+        "DB": 0.0,
+        "NL_ASSERTION": 0.0
+      },
+      "request_count": 6,
+      "usage": {
+        "input": 16179,
+        "output": 392
+      },
+      "raw_sha256": "daa5e1481a9b59d334cf5518b92aec378fc0b58b859cb175d7bfa4a67ec4e154"
+    },
+    {
+      "batch": "retail",
+      "agent": "kaiji",
+      "task_id": "4",
+      "reward": 0.0,
+      "breakdown": {
+        "DB": 0.0,
+        "NL_ASSERTION": 0.0
+      },
+      "request_count": 6,
+      "usage": {
+        "input": 16110,
+        "output": 363
+      },
+      "raw_sha256": "bfc990a793a49de602a0f088e7626537de0f17a5effbb55bcc227a8f2d7ac512"
+    },
+    {
+      "batch": "retail",
+      "agent": "official",
+      "task_id": "0",
+      "reward": 1.0,
+      "breakdown": {
+        "DB": 1.0,
+        "NL_ASSERTION": 1.0
+      },
+      "request_count": 14,
+      "usage": {
+        "input": 69911,
+        "output": 2815
+      },
+      "raw_sha256": "b4c483dff578a79c855dd1031f2ca3e68c296bfc1b2dd92c553fe4a36dcca13d"
+    },
+    {
+      "batch": "retail",
+      "agent": "official",
+      "task_id": "1",
+      "reward": 1.0,
+      "breakdown": {
+        "DB": 1.0,
+        "NL_ASSERTION": 1.0
+      },
+      "request_count": 14,
+      "usage": {
+        "input": 68130,
+        "output": 2025
+      },
+      "raw_sha256": "e0c5fee2ae66b752c130a26ec9bc4e3afc0e94e3d47ca7de44389f6a0d9ccaa7"
+    },
+    {
+      "batch": "retail",
+      "agent": "official",
+      "task_id": "2",
+      "reward": 1.0,
+      "breakdown": {
+        "DB": 1.0,
+        "NL_ASSERTION": 1.0
+      },
+      "request_count": 14,
+      "usage": {
+        "input": 66849,
+        "output": 1725
+      },
+      "raw_sha256": "5b27b343afeff3e4866c359a1537393953badf86bee8cad096a247e3067990d6"
+    },
+    {
+      "batch": "retail",
+      "agent": "official",
+      "task_id": "3",
+      "reward": 1.0,
+      "breakdown": {
+        "DB": 1.0,
+        "NL_ASSERTION": 1.0
+      },
+      "request_count": 12,
+      "usage": {
+        "input": 55206,
+        "output": 1346
+      },
+      "raw_sha256": "1bbacf3f7b169a257643cfc1ed5bb6b7ed9003f33cb47015a30e84ddd3159314"
+    },
+    {
+      "batch": "retail",
+      "agent": "official",
+      "task_id": "4",
+      "reward": 0.0,
+      "breakdown": {
+        "DB": 1.0,
+        "NL_ASSERTION": 0.0
+      },
+      "request_count": 12,
+      "usage": {
+        "input": 55612,
+        "output": 1417
+      },
+      "raw_sha256": "c2ba05ecbadb685507a1668b823df3223a8143683e467801f764be97c33d622d"
+    },
+    {
+      "batch": "replan",
+      "agent": "kaiji-replan",
+      "task_id": "0",
+      "reward": 1.0,
+      "breakdown": {
+        "DB": 1.0,
+        "NL_ASSERTION": 1.0
+      },
+      "request_count": 14,
+      "usage": {
+        "input": 66033,
+        "output": 1771
+      },
+      "raw_sha256": "1e3f8514cb7f25e27f60fc4b1807d3a769083dd8749aa8963c7a554e1e3840f3"
+    },
+    {
+      "batch": "replan",
+      "agent": "kaiji-replan",
+      "task_id": "1",
+      "reward": 1.0,
+      "breakdown": {
+        "DB": 1.0,
+        "NL_ASSERTION": 1.0
+      },
+      "request_count": 14,
+      "usage": {
+        "input": 68948,
+        "output": 2435
+      },
+      "raw_sha256": "ed05cd02a8f304e7e393b79d15faa52c2fe0896ce165c85a90642c1e853a3f80"
+    },
+    {
+      "batch": "replan",
+      "agent": "kaiji-replan",
+      "task_id": "2",
+      "reward": 1.0,
+      "breakdown": {
+        "DB": 1.0,
+        "NL_ASSERTION": 1.0
+      },
+      "request_count": 20,
+      "usage": {
+        "input": 108258,
+        "output": 1881
+      },
+      "raw_sha256": "b98e93b5e35def1f2db62057aad0c6cd353d4a4fe32223b208dea10d93b7eddd"
+    },
+    {
+      "batch": "replan",
+      "agent": "kaiji-replan",
+      "task_id": "3",
+      "reward": 1.0,
+      "breakdown": {
+        "DB": 1.0,
+        "NL_ASSERTION": 1.0
+      },
+      "request_count": 24,
+      "usage": {
+        "input": 127532,
+        "output": 1808
+      },
+      "raw_sha256": "fd15a7a35ee045c8de516bc9e52625040da7b51dd93f04e0a854fbddaea287aa"
+    },
+    {
+      "batch": "replan",
+      "agent": "kaiji-replan",
+      "task_id": "4",
+      "reward": 0.0,
+      "breakdown": {
+        "DB": 1.0,
+        "NL_ASSERTION": 0.0
+      },
+      "request_count": 21,
+      "usage": {
+        "input": 119682,
+        "output": 2090
+      },
+      "raw_sha256": "8ba9bdc7f4e15ac571f3fff0eb51e4e47189814eb18fa5df568469c0053abcfd"
+    },
+    {
+      "batch": "holdout",
+      "agent": "kaiji",
+      "task_id": "5",
+      "reward": 0.0,
+      "breakdown": {
+        "DB": 0.0,
+        "NL_ASSERTION": 1.0
+      },
+      "request_count": 6,
+      "usage": {
+        "input": 20903,
+        "output": 383
+      },
+      "raw_sha256": "f261605c0117f992d94fc01091e429708d5ae27cea3f95a5f7bbf4edf0859ace"
+    },
+    {
+      "batch": "holdout",
+      "agent": "kaiji",
+      "task_id": "6",
+      "reward": 0.0,
+      "breakdown": {
+        "DB": 0.0,
+        "NL_ASSERTION": 1.0
+      },
+      "request_count": 6,
+      "usage": {
+        "input": 21054,
+        "output": 412
+      },
+      "raw_sha256": "3792b335a671d7a96c81f707b6abc5c58dc8ecea7bb951dc403e2b6323d5637c"
+    },
+    {
+      "batch": "holdout",
+      "agent": "kaiji-replan",
+      "task_id": "5",
+      "reward": 1.0,
+      "breakdown": {
+        "DB": 1.0,
+        "NL_ASSERTION": 1.0
+      },
+      "request_count": 24,
+      "usage": {
+        "input": 126036,
+        "output": 2288
+      },
+      "raw_sha256": "3e777e6a598c1edb227430743f4c4b1546761874b9819227f1b90c5d4e11164b"
+    },
+    {
+      "batch": "holdout",
+      "agent": "kaiji-replan",
+      "task_id": "6",
+      "reward": 1.0,
+      "breakdown": {
+        "DB": 1.0,
+        "NL_ASSERTION": 1.0
+      },
+      "request_count": 17,
+      "usage": {
+        "input": 78655,
+        "output": 1625
+      },
+      "raw_sha256": "61c26f3dfff56e41f76f732f8b04430cf386d9e8ff08150150e6d237cd31ba08"
+    }
+  ]
+}

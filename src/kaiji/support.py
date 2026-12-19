@@ -13,6 +13,7 @@ from kaiji.chat import ChatSession
 from kaiji.context import ContextBuilder, ContextPolicy
 from kaiji.deepseek_budget import Budget, DEFAULT_LEDGER, MeteredTransport
 from kaiji.evidence_review import RULE, Verdict, review_answer
+from kaiji.local_support import LocalDecision
 from kaiji.memory import MemoryStore, VERSION, candidates, memory_note
 from kaiji.providers.openai_compatible import OpenAICompatibleConfig, OpenAICompatibleProvider
 from kaiji.runtime import AgentRuntime
@@ -37,7 +38,10 @@ class SupportSession:
 
     def __init__(self, registry, database: Path, ledger: Path, review: str = "off", *, progress=None, cancel=None,
                  context_policy: ContextPolicy = ContextPolicy(), memory: MemoryStore | None = None,
-                 strategy: str = "single", approvals: Approvals | None = None):
+                 strategy: str = "single", approvals: Approvals | None = None, offline: bool = False):
+        if type(offline) is not bool or (offline and (strategy != "single" or review != "off")):
+            raise ValueError("离线规则模式不调用模型或在线核验")
+        self.local = LocalDecision() if offline else None
         if strategy not in STRATEGIES or (strategy != "single" and review != "off"):
             raise ValueError("请选择一种策略，旧核验实验只用于 single")
         if approvals and approvals.database.resolve() != database.resolve():
@@ -64,7 +68,7 @@ class SupportSession:
                                         api_key_env="DEEPSEEK_API_KEY", system_prompt=PROMPT,
                                         max_tokens=4096, thinking="enabled", timeout_seconds=120,
                                         multi_call_policy="batch")
-        provider = OpenAICompatibleProvider(config, registry, transport=MeteredTransport(Budget(ledger)))
+        provider = self.local or OpenAICompatibleProvider(config, registry, transport=MeteredTransport(Budget(ledger)))
         runtime = AgentRuntime(provider, ToolExecutor(registry), max_steps=7, max_calls=12,
                                max_tokens=80_000, replan_reads=True, progress=progress, cancel=cancel,
                                context=self.context)
@@ -143,12 +147,15 @@ class SupportSession:
         if not versions and not self.version and "version" not in recalled and not clarifying and re.search(r"(?<![a-z0-9_])(sqlite3|asyncio)(?![a-z0-9_])", text, re.I):
             self.question_needing_version = text
             return {"status": "needs_version", "answer": "请提供 Python 版本，例如 3.11 或 3.12。", "trace": []}
+        user_request = text
         if self.last_ui_event:
             text = f"界面事件：{self.last_ui_event}\n用户输入：{text}"
             self.last_ui_event = None
         skills = load_skills(text, self.available)
         self.context.skills = list(skills.values())
-        plan = plan_for(text, self.version or recalled.get("version"))
+        plan = plan_for(user_request, self.version or recalled.get("version"))
+        if self.local:
+            self.local.prepare(user_request, plan)
         if self.team:
             team_result = await asyncio.to_thread(self.team.run, text, plan)
             for source in team_result["sources"]:
@@ -212,7 +219,7 @@ async def interact(args):
         session = SupportSession(registry, args.database, args.ledger, args.review,
                                  context_policy=ContextPolicy(mode=args.context, budget=args.context_budget),
                                  memory=MemoryStore(args.memory_db, args.profile) if args.profile else None,
-                                 strategy=args.strategy,
+                                 strategy=args.strategy, offline=args.offline,
                                  approvals=Approvals(args.database, args.profile, args.thread) if args.thread else None)
         stream = args.trace.open("x", encoding="utf8") if args.trace else None
         try:
@@ -235,6 +242,7 @@ async def interact(args):
 def main():
     """解析本地数据库、预算账本和独立检索服务入口。"""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline", action="store_true", help="本地规则决策，仍通过 MCP 查询签名")
     parser.add_argument("--server", default=BUILTIN, help="本地文档 MCP 脚本或本机 Streamable HTTP 地址")
     parser.add_argument("--extra-server", action="append", default=[], help="别名=脚本或本机服务地址")
     parser.add_argument("--server-python", default=sys.executable)
