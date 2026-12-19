@@ -35,14 +35,23 @@ function connect() {
     ready = true;
     if (data.error) {state.textContent = data.error; return;}
     if (data.prompt || data.ready) {
-      next = data.prompt || ""; state.textContent = next || "请输入问题。"; $("#send").disabled = false; return;
+      next = data.prompt || ""; state.textContent = next || "请输入问题。/memory 查看记忆，/remember version 3.11 保存版本，/forget version 删除。"; $("#send").disabled = false; return;
     }
     const card = show(log, "article", "");
     show(card, "strong", data.ticket_id ? "工单 " + data.ticket_id : ({
+      memory:"我的记忆", remembered:"已保存", forgotten:"已删除", missing_memory:"未找到记忆",
+      memory_invalid:"请检查记忆格式", memory_disabled:"记忆未开启",
       cancelled:"已取消后续步骤", call_limit:"工具次数已达上限", token_limit:"模型用量达到上限", needs_version:"等待补充版本", completed:"支持答复", invalid_draft:"证据不足，草稿已拦截",
       rejected:"草稿已取消", awaiting_confirmation:"工单草稿 · 等待确认", no_draft:"没有待确认草稿"
     }[data.status] || data.status));
     if (data.answer) show(card, "pre", data.answer);
+    if (data.items) {
+      if (!data.items.length) show(card, "p", "当前没有已保存的记忆。");
+      for (const item of data.items) {
+        show(card,"p",item.key + " · " + item.value + " · 到期 " + new Date(item.expires * 1000).toLocaleDateString());
+      }
+    }
+    if (data.memory_keys?.length) show(card, "p", "本轮参考了 " + data.memory_keys.join("、"));
     if (data.draft) show(card, "p", data.draft.question + "\n" + data.draft.environment);
     for (const source of data.sources || []) {
       const detail = show(card, "details", "");

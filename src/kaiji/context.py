@@ -101,9 +101,11 @@ class ContextBuilder:
         self.policy = policy
         self._archive: OrderedDict[str, str] = OrderedDict()
         self.stats: list[ContextStats] = []
+        self.profile = ""
 
     def reset(self):
         """清除引用句柄和本轮统计。"""
+        self.profile = ""
         self._archive.clear()
         self.stats.clear()
 
@@ -148,7 +150,9 @@ class ContextBuilder:
             raise ValueError("当前轮次必须由用户发起")
         if len(current) == 1:
             self.stats.clear()
-        before = sum(map(message_cost, history)) + sum(map(message_cost, current))
+        profile = [Message(role="user", content=self.profile)] if self.profile else []
+        profile_cost = sum(map(message_cost, profile))
+        before = sum(map(message_cost, history)) + sum(map(message_cost, current)) + profile_cost
         groups: list[list[Message]] = []
         for message in history:
             if message.role == "user":
@@ -177,7 +181,7 @@ class ContextBuilder:
             selected = [project(turn) for turn in selected]
             current = project(current)
 
-        used = sum(map(message_cost, current))
+        used = sum(map(message_cost, current)) + profile_cost
         if used > policy.budget or (policy.mode == "full" and before > policy.budget):
             raise ContextOverflow("完整必需消息超出预算")
         retained = []
@@ -202,7 +206,7 @@ class ContextBuilder:
                         fallback = True
             except (ValueError, TypeError, re.error):
                 fallback = True
-        result = [*prefix, *(m for turn in reversed(retained) for m in turn), *current]
+        result = [*profile, *prefix, *(m for turn in reversed(retained) for m in turn), *current]
         validate_tool_history(result)
         self.stats.append(ContextStats(policy.mode, before, used, removed, archived, bool(prefix), fallback))
         return result

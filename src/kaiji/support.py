@@ -12,6 +12,7 @@ from kaiji.chat import ChatSession
 from kaiji.context import ContextBuilder, ContextPolicy
 from kaiji.deepseek_budget import Budget, DEFAULT_LEDGER, MeteredTransport
 from kaiji.evidence_review import review_answer
+from kaiji.memory import MemoryStore, VERSION, candidates, memory_note
 from kaiji.providers.openai_compatible import OpenAICompatibleConfig, OpenAICompatibleProvider
 from kaiji.runtime import AgentRuntime
 from kaiji.support_mcp import open_registry
@@ -31,9 +32,10 @@ class SupportSession:
     """管理只读推理、待确认草稿和可重复的用户确认。"""
 
     def __init__(self, registry, database: Path, ledger: Path, review: str = "off", *, progress=None, cancel=None,
-                 context_policy: ContextPolicy = ContextPolicy()):
+                 context_policy: ContextPolicy = ContextPolicy(), memory: MemoryStore | None = None):
         self.context = ContextBuilder(context_policy)
         registry.register(self.context.page_tool())
+        self.memory = memory
         self.database = database
         self.ledger = ledger
         self.review = review
@@ -58,6 +60,23 @@ class SupportSession:
     async def turn(self, text: str):
         """只接受界面层的确认命令，模型没有执行写入的工具。"""
         command = text.strip()
+        if command.partition(" ")[0] in {"/memory", "/remember", "/forget"}:
+            if self.memory is None:
+                return {"status": "memory_disabled", "answer": "请先配置本地记忆身份。"}
+            try:
+                outcome = self.memory.command(command)
+            except ValueError as exc:
+                return {"status": "memory_invalid", "answer": str(exc)}
+            if outcome["status"] in ("remembered", "forgotten"):
+                self.context.profile = ""
+                if outcome.get("key") == "version" or any(
+                    m["key"] == "version" for m in outcome.get("items", [])
+                ):
+                    self.version = None
+                    self.chat.reset()
+                    self.evidence.clear()
+                    self.pending = self.confirmed = None
+            return outcome
         if command == "/confirm":
             submission = self.pending or self.confirmed
             if submission is None:
@@ -72,14 +91,16 @@ class SupportSession:
             self.last_ui_event = "用户拒绝了上一个草稿。该草稿已失效；用户重新申请时需要再次调用 propose_ticket。"
             return {"status": "rejected"}
         self.pending = self.confirmed = None
-        mentioned = re.search(r"(?<![\d.])3\.\d+(?:\.\d+)?(?![\d.])", text)
-        if mentioned:
-            self.version = mentioned.group()
+        versions = set(VERSION.findall(text))
+        if versions:
+            self.version = next(iter(versions)) if len(versions) == 1 else None
         clarifying = self.question_needing_version is not None
         if clarifying:
             text = f"{self.question_needing_version}\n用户补充：{text}"
             self.question_needing_version = None
-        if not self.version and not clarifying and re.search(r"(?<![a-z0-9_])(sqlite3|asyncio)(?![a-z0-9_])", text, re.I):
+        recalled = self.memory.recall(text, self.version) if self.memory else {}
+        self.context.profile = memory_note(recalled)
+        if not versions and not self.version and "version" not in recalled and not clarifying and re.search(r"(?<![a-z0-9_])(sqlite3|asyncio)(?![a-z0-9_])", text, re.I):
             self.question_needing_version = text
             return {"status": "needs_version", "answer": "请提供 Python 版本，例如 3.11 或 3.12。", "trace": []}
         if self.last_ui_event:
@@ -93,7 +114,8 @@ class SupportSession:
             elif tool.tool_name == "propose_ticket":
                 drafts.append(TicketDraft.model_validate(tool.output))
         reply = {"status": result.stop_reason.value, "answer": result.answer,
-                 "context": self.context.report(),
+                 "context": self.context.report(), "memory_keys": sorted(recalled),
+                 "memory_candidates": candidates(command) if self.memory else {},
                  "trace": [e.model_dump(mode="json") for e in result.trace]}
         if result.answer and drafts:
             draft = drafts[-1]
@@ -117,7 +139,8 @@ async def interact(args):
     """保持 MCP 会话和跨轮上下文，可把完整决策轨迹写到单独的实验文件。"""
     async with open_registry(args.server_python, args.server) as registry:
         session = SupportSession(registry, args.database, args.ledger, args.review,
-                                 context_policy=ContextPolicy(mode=args.context, budget=args.context_budget))
+                                 context_policy=ContextPolicy(mode=args.context, budget=args.context_budget),
+                                 memory=MemoryStore(args.memory_db, args.profile) if args.profile else None)
         stream = args.trace.open("x", encoding="utf8") if args.trace else None
         try:
             for line in sys.stdin:
@@ -143,6 +166,8 @@ def main():
     parser.add_argument("--database", type=Path, default=Path("tickets.sqlite"))
     parser.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER)
     parser.add_argument("--trace", type=Path)
+    parser.add_argument("--profile", help="为当前本机用户启用显式跨会话记忆")
+    parser.add_argument("--memory-db", type=Path, default=Path(".cache/memory.sqlite"))
     parser.add_argument("--context", choices=["full", "window", "summary", "hybrid"], default="hybrid")
     parser.add_argument("--context-budget", type=int, default=32_000)
     parser.add_argument("--review", choices=["off","single","self","verifier"], default="off")

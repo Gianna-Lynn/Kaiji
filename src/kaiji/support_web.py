@@ -3,15 +3,18 @@ import asyncio
 from contextlib import suppress
 from threading import Event
 import os
+import re
+import secrets
 import sys
 from pathlib import Path
 from uuid import uuid4
 import json
 from urllib.parse import urlsplit
 
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
+from kaiji.memory import MemoryStore
 from kaiji.support_tickets import TicketDraft, submit_ticket
 
 STATIC = Path(__file__).with_name("web_static")
@@ -43,7 +46,7 @@ async def replay(socket, database):
             await socket.send_json({"status": "no_draft"})
 
 
-async def live_conversation(socket, registry, database, ledger):
+async def live_conversation(socket, registry, database, ledger, *, memory=None):
     """按步推送进度。运行期间只接受取消，断开时等当前工具释放资源。"""
     from kaiji.support import SupportSession
 
@@ -61,7 +64,7 @@ async def live_conversation(socket, registry, database, ledger):
             sent.cancel()
             cancel.set()
 
-    session = SupportSession(registry, database, ledger, progress=progress, cancel=cancel)
+    session = SupportSession(registry, database, ledger, progress=progress, cancel=cancel, memory=memory)
     await socket.send_json({"ready": True})
     incoming = asyncio.create_task(socket.receive_text())
     work = None
@@ -102,8 +105,13 @@ async def live_conversation(socket, registry, database, ledger):
 def mount_support(app, server, database, ledger):
     """挂载本地网页与实时、回放两种会话入口。"""
     @app.get("/support", include_in_schema=False)
-    def page():
-        return FileResponse(STATIC / "support.html")
+    def page(request: Request):
+        """为本机浏览器分配随机、仅 HTTP 可读的资料标识。"""
+        response = FileResponse(STATIC / "support.html")
+        if not re.fullmatch(r"[a-f0-9]{64}", request.cookies.get("kaiji_profile", "")):
+            response.set_cookie("kaiji_profile", secrets.token_hex(32), httponly=True,
+                                samesite="strict", max_age=30 * 86400)
+        return response
 
     @app.websocket("/api/support/{mode}")
     async def conversation(socket: WebSocket, mode: str):
@@ -119,7 +127,10 @@ def mount_support(app, server, database, ledger):
             elif mode == "live" and server and os.getenv("DEEPSEEK_API_KEY"):
                 from kaiji.support_mcp import open_registry
                 async with open_registry(sys.executable, server) as registry:
-                    await live_conversation(socket, registry, database, ledger)
+                    owner = socket.cookies.get("kaiji_profile", "")
+                    memory = (MemoryStore(database.with_name("web-memory.sqlite"), owner)
+                              if re.fullmatch(r"[a-f0-9]{64}", owner) else None)
+                    await live_conversation(socket, registry, database, ledger, memory=memory)
             else:
                 await socket.send_json({"error": "实时模式需要配置文档服务和 DeepSeek 密钥。"})
                 await socket.close()
