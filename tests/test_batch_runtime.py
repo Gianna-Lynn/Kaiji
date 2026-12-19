@@ -142,7 +142,7 @@ def test_live_progress_and_cancellation(monkeypatch, tmp_path):
     import kaiji.support
 
     class Session:
-        def __init__(self, *args, progress, cancel, memory=None):
+        def __init__(self, *args, progress, cancel, memory=None, strategy="single"):
             self.progress, self.cancel, self.evidence = progress, cancel, {}
 
         async def turn(self, message):

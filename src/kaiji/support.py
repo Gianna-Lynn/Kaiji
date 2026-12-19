@@ -11,13 +11,15 @@ from uuid import uuid4
 from kaiji.chat import ChatSession
 from kaiji.context import ContextBuilder, ContextPolicy
 from kaiji.deepseek_budget import Budget, DEFAULT_LEDGER, MeteredTransport
-from kaiji.evidence_review import review_answer
+from kaiji.evidence_review import RULE, Verdict, review_answer
 from kaiji.memory import MemoryStore, VERSION, candidates, memory_note
 from kaiji.providers.openai_compatible import OpenAICompatibleConfig, OpenAICompatibleProvider
 from kaiji.runtime import AgentRuntime
 from kaiji.skills import load_skills
 from kaiji.support_mcp import BUILTIN, open_registry
 from kaiji.support_tickets import TicketDraft, submit_ticket
+from kaiji.structured import RoleFailure, ask_json
+from kaiji.team import STRATEGIES, SupportTeam, model_events, plan_for
 from kaiji.tools import ToolDefinition, ToolExecutor
 
 
@@ -33,7 +35,12 @@ class SupportSession:
     """管理只读推理、待确认草稿和可重复的用户确认。"""
 
     def __init__(self, registry, database: Path, ledger: Path, review: str = "off", *, progress=None, cancel=None,
-                 context_policy: ContextPolicy = ContextPolicy(), memory: MemoryStore | None = None):
+                 context_policy: ContextPolicy = ContextPolicy(), memory: MemoryStore | None = None,
+                 strategy: str = "single"):
+        if strategy not in STRATEGIES or (strategy != "single" and review != "off"):
+            raise ValueError("请选择一种策略，旧核验实验只用于 single")
+        self.strategy = strategy
+        self.team = SupportTeam(registry, ledger, progress=progress, cancel=cancel) if strategy == "team" else None
         self.context = ContextBuilder(context_policy)
         registry.register(self.context.page_tool())
         self.memory = memory
@@ -110,6 +117,16 @@ class SupportSession:
             self.last_ui_event = None
         skills = load_skills(text, self.available)
         self.context.skills = list(skills.values())
+        plan = plan_for(text, self.version or recalled.get("version"))
+        if self.team:
+            team_result = await asyncio.to_thread(self.team.run, text, plan)
+            for source in team_result["sources"]:
+                self.evidence[source["evidence_id"]] = source
+            if team_result["status"] == "awaiting_confirmation":
+                self.pending = (uuid4().hex, TicketDraft.model_validate(team_result["draft"]))
+            return team_result
+        if self.strategy == "planned":
+            self.context.skills.append(f"执行计划 {plan.steps}。需覆盖版本 {list(plan.versions)}。")
         result = await asyncio.to_thread(self.chat.turn, text)
         drafts = []
         for tool in result.successful_tool_results:
@@ -121,12 +138,29 @@ class SupportSession:
                  "skills": list(skills), "context": self.context.report(), "memory_keys": sorted(recalled),
                  "memory_candidates": candidates(command) if self.memory else {},
                  "trace": [e.model_dump(mode="json") for e in result.trace]}
+        if getattr(result, "model_calls", None):
+            reply["agents"] = model_events(result, "assistant")
+        if self.strategy == "planned":
+            reply["plan"] = plan.steps
         if result.answer and drafts:
             draft = drafts[-1]
             if set(draft.evidence_ids) - self.evidence.keys():
                 return {**reply, "status": "invalid_draft", "answer": "草稿引用未核实，请重新准备。"}
             self.pending = (uuid4().hex, draft)
             reply.update(status="awaiting_confirmation", draft=draft.model_dump(mode="json"))
+        elif result.answer and self.strategy == "self":
+            sources = [e for e in self.evidence.values() if e["url"] in result.answer]
+            if not sources:
+                return {**reply, "status": "needs_review", "answer": "缺少引用，需复核。"}
+            try:
+                verdict, event = await asyncio.to_thread(
+                    ask_json, "self", RULE, {"question": text, "sources": sources},
+                    Verdict, self.ledger, prior_answer=result.answer)
+            except RoleFailure as exc:
+                return {**reply, "status": "needs_review", "answer": "自检失败。", "error": str(exc)}
+            reply["agents"].append(event)
+            if not verdict.allow:
+                reply.update(status="needs_review", answer=verdict.reason)
         elif result.answer and self.review != "off":
             sources = [e for e in self.evidence.values() if e["url"] in result.answer]
             if not sources:
@@ -150,7 +184,8 @@ async def interact(args):
     async with open_registry(args.server_python, args.server, extra=extra) as registry:
         session = SupportSession(registry, args.database, args.ledger, args.review,
                                  context_policy=ContextPolicy(mode=args.context, budget=args.context_budget),
-                                 memory=MemoryStore(args.memory_db, args.profile) if args.profile else None)
+                                 memory=MemoryStore(args.memory_db, args.profile) if args.profile else None,
+                                 strategy=args.strategy)
         stream = args.trace.open("x", encoding="utf8") if args.trace else None
         try:
             for line in sys.stdin:
@@ -181,6 +216,7 @@ def main():
     parser.add_argument("--memory-db", type=Path, default=Path(".cache/memory.sqlite"))
     parser.add_argument("--context", choices=["full", "window", "summary", "hybrid"], default="hybrid")
     parser.add_argument("--context-budget", type=int, default=32_000)
+    parser.add_argument("--strategy", choices=STRATEGIES, default="single")
     parser.add_argument("--review", choices=["off","single","self","verifier"], default="off")
     asyncio.run(interact(parser.parse_args()))
 

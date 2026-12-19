@@ -10,7 +10,8 @@ function show(parent, tag, text) {
 function connect() {
   if (socket) socket.close();
   const replay = $("#mode").value === "replay";
-  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/support/" + $("#mode").value);
+  $("#strategy-label").hidden = replay;
+  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/support/" + $("#mode").value + "?strategy=" + $("#strategy").value);
   socket = ws;
   log.replaceChildren();
   $("#cancel").hidden = true;
@@ -45,6 +46,11 @@ function connect() {
       rejected:"草稿已取消", awaiting_confirmation:"工单草稿 · 等待确认", no_draft:"没有待确认草稿"
     }[data.status] || data.status));
     if (data.answer) show(card, "pre", data.answer);
+    if (data.agents?.length) {
+      const roles = {supervisor:"主管", researcher:"检索员", verifier:"核验员", ticket:"工单员", self:"自检", assistant:"助手"};
+      const chain = data.agents.map(item => roles[item.role] || item.role);
+      show(card, "p", chain.filter((role,i) => role !== chain[i - 1]).join(" → "));
+    }
     if (data.items) {
       if (!data.items.length) show(card, "p", "当前没有已保存的记忆。");
       for (const item of data.items) {
@@ -82,5 +88,5 @@ $("#cancel").onclick = () => {
 };
 $("#confirm").onclick = () => send("/confirm","确认建单");
 $("#reject").onclick = () => send("/reject","取消草稿");
-$("#restart").onclick = $("#mode").onchange = connect;
+$("#restart").onclick = $("#mode").onchange = $("#strategy").onchange = connect;
 connect();

@@ -4,6 +4,9 @@
 <style>article,details{background:white;padding:1rem;border-radius:.6rem;margin:1rem 0;overflow-wrap:anywhere}pre{white-space:pre-wrap}button,select,input{padding:.55rem}input{width:min(65%,32rem)}button{cursor:pointer}</style>
 <main class="shell"><header><small>KAIJI / 技术支持</small><h1>Python 报错排查</h1>
 <label>会话模式 <select id="mode"><option value="replay">录制回放 · 无需密钥</option><option value="live">实时助手 · DeepSeek</option></select></label>
+<label id="strategy-label" hidden>处理方式 <select id="strategy">
+<option value="single">单 Agent</option><option value="planned">先规划</option>
+<option value="self">自检</option><option value="team">独立协作</option></select></label>
 <button id="restart">重新开始</button></header><section id="log" aria-live="polite"></section>
 <p id="state" role="status"></p><form><input aria-label="问题" maxlength="4000" placeholder="输入 Python 版本或问题"><button id="send">发送</button></form>
 <div><button id="cancel" hidden>取消后续步骤</button> <button id="confirm" hidden>确认建单</button> <button id="reject" hidden>取消草稿</button></div></main>

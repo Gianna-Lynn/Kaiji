@@ -46,7 +46,7 @@ async def replay(socket, database):
             await socket.send_json({"status": "no_draft"})
 
 
-async def live_conversation(socket, registry, database, ledger, *, memory=None):
+async def live_conversation(socket, registry, database, ledger, *, memory=None, strategy="single"):
     """按步推送进度。运行期间只接受取消，断开时等当前工具释放资源。"""
     from kaiji.support import SupportSession
 
@@ -64,7 +64,8 @@ async def live_conversation(socket, registry, database, ledger, *, memory=None):
             sent.cancel()
             cancel.set()
 
-    session = SupportSession(registry, database, ledger, progress=progress, cancel=cancel, memory=memory)
+    session = SupportSession(registry, database, ledger, progress=progress, cancel=cancel, memory=memory,
+                             strategy=strategy)
     await socket.send_json({"ready": True})
     incoming = asyncio.create_task(socket.receive_text())
     work = None
@@ -126,11 +127,16 @@ def mount_support(app, server, database, ledger):
                 await replay(socket, database.with_name("replay-" + database.name))
             elif mode == "live" and server and os.getenv("DEEPSEEK_API_KEY"):
                 from kaiji.support_mcp import open_registry
+                from kaiji.team import STRATEGIES
+                strategy = socket.query_params.get("strategy", "single")
+                if strategy not in STRATEGIES:
+                    await socket.close(code=1008)
+                    return
                 async with open_registry(sys.executable, server) as registry:
                     owner = socket.cookies.get("kaiji_profile", "")
                     memory = (MemoryStore(database.with_name("web-memory.sqlite"), owner)
                               if re.fullmatch(r"[a-f0-9]{64}", owner) else None)
-                    await live_conversation(socket, registry, database, ledger, memory=memory)
+                    await live_conversation(socket, registry, database, ledger, memory=memory, strategy=strategy)
             else:
                 await socket.send_json({"error": "实时模式需要配置文档服务和 DeepSeek 密钥。"})
                 await socket.close()
