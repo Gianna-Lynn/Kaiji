@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 240" preserveAspectRatio="xMaxYMid slice" fill="none">
+  <defs>
+    <linearGradient id="sky" x1=".1" y1="0" x2=".2" y2="1">
+      <stop stop-color="#e2f0e9"/><stop offset="1" stop-color="#fcf5d9"/>
+    </linearGradient>
+    <linearGradient id="mist"><stop stop-color="#eff5ed"/><stop offset=".38" stop-color="#eff5ed" stop-opacity="0"/></linearGradient>
+    <pattern id="glass" width="21" height="12" patternUnits="userSpaceOnUse">
+      <rect x="2" y="1" width="17" height="9" rx="1.6" fill="#174848"/>
+      <path d="m6 2-3 6h3l3-6z" fill="#72a6a1" opacity=".65"/>
+    </pattern>
+    <g id="tree"><path d="M0 0-6 15h3l-6 12h5l-7 14h22L4 27h5L3 15h3z" fill="currentColor"/></g>
+    <g id="tower" stroke="#28615a" stroke-width="1.5"><path d="M0 63V0m-3 5h31L0 22m23-17v10m-2-7h4"/></g>
+    <g id="coach">
+      <path d="M0 7q1-3 6-3h89q4 0 4 4v20H0Z" fill="#fff7dc"/>
+      <path d="M0 22h99v4H0z" fill="#e88446"/>
+      <path d="M2 11h95v10H2z" fill="url(#glass)"/>
+      <path d="M0 27h99v3H0zM7 29h14v4H7zM78 29h14v4H78z" fill="#193f3c"/>
+      <path d="M3 6h93M1 11h96" stroke="#1b544c" stroke-width="1.2"/>
+      <rect x="15" y="1" width="17" height="3" rx="1" fill="#4f7a6b"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h560v240H0z"/>
+  <circle cx="411" cy="75" r="44" fill="#f6b663"/>
+  <path d="M119 65h92m-68-6h33M382 54h38m12 0h58m-18 6h44m-236 33h-47" stroke="#fffdf0" stroke-linecap="round" stroke-width="5"/>
+  <path d="m181 147 41-31 20-4 61-37 29-27 32 1 27 24 59 36 52 11 58 25v35H181z" fill="#8eb8ad"/>
+  <path d="m303 75 29-27 32 1 42 34-20-7-10-7 4 13-20-17-6 8-11-9-25 22 10-16-31 15z" fill="#fffbea"/>
+  <path d="m344 65 15 17-16-7-24 22-36 9z" fill="#689f99"/>
+  <path d="m338 95-49 30-34 2-45 23 92-20z" fill="#77aaa0"/>
+  <path d="M0 140c49-4 84 9 119-8s60-36 84-29c31 8 69 49 115 42 66-11 88-42 134-58s72-15 108-32v185H0Z" fill="#70a697"/>
+  <path d="M119 177c108-66 130-45 208-32 61 10 101-21 156-39 45-15 52-40 77-36v170H119z" fill="#4c8b80"/>
+  <g color="#4c8b80">
+    <use href="#tree" x="453" y="110"/><use href="#tree" x="467" y="94"/><use href="#tree" x="491" y="88"/>
+    <use href="#tree" x="478" y="99"/><use href="#tree" x="505" y="80"/><use href="#tree" x="529" y="68"/><use href="#tree" x="546" y="54"/>
+  </g>
+  <path d="M0 172h560v68H0z" fill="#8bbfb1"/>
+  <path d="M184 186h119m56 23h105m-99 8h56m-161-11h67m-22 15h41" stroke="#e3eaca" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M88 175h472v9H88z" fill="#14443e"/>
+  <path d="M90 184h470v46h-11v-5c0-46-77-46-77 0v10h-11v-10c0-46-77-46-77 0v13h-11v-13c0-46-77-46-77 0v10h-11v-10c0-46-77-46-77 0v11h-11v-11c0-46-77-46-77 0v10H90z" fill="#417770"/>
+  <path d="M90 112q59 15 114 0 60 15 114 0 57 15 114 0 55 14 128 0" stroke="#407268" stroke-width="1.15"/>
+  <path d="M90 122h470" stroke="#407268" stroke-width="1"/>
+  <use href="#tower" x="181" y="107"/><use href="#tower" x="295" y="107"/><use href="#tower" x="409" y="107"/><use href="#tower" x="523" y="107"/>
+  <path d="m311 147-12-12 17-9-13-4m-8 0h19" stroke="#17463e" stroke-width="2"/>
+  <g transform="translate(0 142)">
+    <use href="#coach" x="146"/><use href="#coach" x="247"/><use href="#coach" x="348"/>
+    <path d="M449 5h23q13 1 22 14l4 7q0 4-7 4h-42z" fill="#fff7dc"/>
+    <path d="M449 11h14v9h-14zm24-4q8 0 18 13h-11z" fill="#184641"/>
+    <path d="M449 22h46l2 4h-48z" fill="#e88446"/>
+    <path d="M449 30h43l-12 3h-31z" fill="#173d39"/>
+    <circle cx="492" cy="23" r="1.5" fill="#fffae7"/>
+  </g>
+  <path d="M0 130c80 10 98 5 159 34s95 61 192 76H0z" fill="#29685d"/>
+  <g color="#29685d"><use href="#tree" x="104" y="117"/><use href="#tree" x="117" y="129"/><use href="#tree" x="132" y="108"/><use href="#tree" x="147" y="132"/><use href="#tree" x="167" y="145"/><use href="#tree" x="195" y="165"/></g>
+  <path d="M407 240c52-20 88-18 153-68v68z" fill="#1c5049"/>
+  <g color="#1c5049"><use href="#tree" x="462" y="188"/><use href="#tree" x="489" y="173"/><use href="#tree" x="501" y="180"/><use href="#tree" x="540" y="149"/><use href="#tree" transform="translate(526 125) scale(1.8)"/><use href="#tree" transform="translate(557 91) scale(2.6)"/></g>
+  <path d="M0 0h560v240H0z" fill="url(#mist)"/>
+</svg>

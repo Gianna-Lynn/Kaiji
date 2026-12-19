@@ -1,0 +1,48 @@
+{
+  "observation": "本机浏览器通过 WebSocket 向排查台发送首页版本对比题，记录页面可见终态和本地账本增量。",
+  "trace_id": "07255abfd52e4d5b9af71c2b1d97a558",
+  "mode": "live",
+  "strategy": "team",
+  "model": "deepseek-flash",
+  "reasoning_effort": "max",
+  "question": "对比 Python 3.11 和 3.12 的 sqlite3.connect，两个版本都列出了 autocommit 吗？",
+  "status": "completed",
+  "conclusion": "3.11 签名未列出 autocommit，3.12 签名列出了该参数。",
+  "sources": [
+    "3.11.0#L258-L261",
+    "3.12.0#L259-L263"
+  ],
+  "elapsed_ms": 8627.9,
+  "tools": {
+    "research": 1,
+    "search_docs": 2,
+    "get_evidence": 2
+  },
+  "display": {
+    "input": 4733,
+    "output": 915,
+    "micro_cny": 16786
+  },
+  "ledger": [
+    {
+      "input": 616,
+      "output": 216,
+      "micro_cny": 2960
+    },
+    {
+      "input": 1316,
+      "output": 149,
+      "micro_cny": 3824
+    },
+    {
+      "input": 1934,
+      "output": 399,
+      "micro_cny": 7060
+    },
+    {
+      "input": 867,
+      "output": 151,
+      "micro_cny": 2942
+    }
+  ]
+}

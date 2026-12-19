@@ -6,6 +6,7 @@ import re
 from time import perf_counter
 from uuid import uuid4
 
+from kaiji.memory import VERSION
 from kaiji.models import Message, ModelAction, ModelCallMetadata, ModelCallResult, ModelUsage, ToolCall
 from kaiji.team import Plan
 
@@ -25,8 +26,13 @@ def matches(text: str, term: str) -> bool:
 
 def target(question: str) -> str | None:
     """先认完整 API 名，模糊时要求用户补充，不随意选择第一个结果。"""
-    full = [api for api in API if matches(question, api)]
+    # 完整模块名优先。不能把 mysql.connector.connect 的末尾误当作 SQLite 的简写。
+    qualified = set(re.findall(r"(?<![a-z0-9_.])[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)+",
+                               question.casefold()))
+    full = [api for api in API if api.casefold() in qualified]
     if not full:
+        if qualified:
+            return None
         full = [api for api in API if matches(question, api.split(".")[1])]
     if len(full) == 1:
         return full[0]
@@ -61,7 +67,7 @@ def explain(question: str, source: dict) -> str:
         statements.append(f"{name} " + ("已列出" if present else "未列出"))
     detail = "，".join(statements) if statements else "已查到签名"
     if api == "sqlite3.connect" and "autocommit" in params and "autocommit" not in args:
-        detail += "。请检查调用中是否传入了 autocommit，可对照 3.12 的签名"
+        detail += "。在这个版本上，可先移除 autocommit 参数重试。改动前请另行核对事务行为"
     return f"Python {source['version']} · {api}\n{detail}。\n{signature}\n{source['url']}"
 
 
@@ -69,15 +75,36 @@ class LocalDecision:
     """只替代模型决策。仍走实际运行时、MCP、审批、记忆与事件记录。"""
 
     def __init__(self):
+        self.reset()
+
+    def reset(self) -> None:
+        """清空跟问，保持运行时已绑定的决策器对象不变。"""
         self.api = None
         self.question = ""
+        self.version_followup = ""
         self.plan = Plan((), False)
 
     def prepare(self, question: str, plan: Plan) -> None:
         """按本轮用户输入选择目标，后续建单可以沿用上一轮的 API。"""
         api = target(question)
-        self.api = api or (self.api if plan.ticket or re.fullmatch(r"[\s.\d和与、对比比较再查呢？?]+", question) else None)
-        self.question, self.plan = question, plan
+        # 明确指代才复用。不能因为新问题也想建单，就把上一题的原文当成本题的证据。
+        compact = re.sub(r"\s+", "", question).rstrip("。！？?!")
+        same_ticket = plan.ticket and re.fullmatch(
+            r"(?:请)?(?:帮我)?(?:(?:为|给|就|按)?(?:上一个|上个|这个|刚才的|刚刚的)问题)?"
+            r"(?:建一?单|(?:创建|生成|草拟|起草|准备)工单)", compact)
+        version_only = VERSION.search(question) and re.fullmatch(
+            r"(?:Python|[\s和与、，,对比比较再查换成那呢？?。])+", VERSION.sub(" ", question), re.I)
+        if self.api and not api and (same_ticket or version_only):
+            if same_ticket:
+                # 使用上轮范围，避免已保存的单版本覆盖刚查过的跨版本问题。
+                plan = Plan(self.plan.versions, True)
+            else:
+                self.version_followup = question.strip()
+        else:
+            self.api = api
+            self.question = question
+            self.version_followup = ""
+        self.plan = plan
 
     def decide(self, messages: list[Message]) -> ModelCallResult:
         """从最近一次用户输入之后的回包判断当前状态。不会发出网络模型请求。"""
@@ -96,6 +123,11 @@ class LocalDecision:
             return final("请指定一个版本，或同时指定 Python 3.11 和 3.12。")
         if not self.api:
             return final("离线模式只查一个 API 的签名。请提供名称，例如 sqlite3.connect 或 asyncio.wait_for。")
+        question = self.question
+        if self.plan.ticket and self.version_followup:
+            question += "\n用户随后追问「" + self.version_followup + "」"
+        if self.plan.ticket and len(question) > 4000:
+            return final("问题和补充版本过长，请精简后重新申请工单。")
         if not results:
             return action("search_docs", [{"query": self.api, "version": v, "k": 1} for v in versions])
         if any(not r.ok for r in results):
@@ -113,6 +145,6 @@ class LocalDecision:
         if sources != [hits[0] for hits in search]:
             return final("检索和回查结果不一致，请核对数据源。")
         if self.plan.ticket:
-            return action("propose_ticket", [{"question": self.question, "environment": "Python " + "、".join(versions),
+            return action("propose_ticket", [{"question": question, "environment": "Python " + "、".join(versions),
                                                "evidence_ids": [s["evidence_id"] for s in sources]}])
         return final("\n\n".join(explain(self.question, s) for s in sources))

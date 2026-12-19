@@ -1,13 +1,138 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Kaiji · 技术支持</title><link rel="stylesheet" href="/static/style.css">
-<style>article,details{background:white;padding:1rem;border-radius:.6rem;margin:1rem 0;overflow-wrap:anywhere}pre{white-space:pre-wrap}button,select,input{padding:.55rem}input{width:min(65%,32rem)}button{cursor:pointer}</style>
-<main class="shell"><header><small>KAIJI / 技术支持</small><h1>Python 报错排查</h1>
-<label>会话模式 <select id="mode"><option value="replay">录制回放 · 无需密钥</option><option value="live">实时助手 · DeepSeek</option></select></label>
-<label id="strategy-label" hidden>处理方式 <select id="strategy">
-<option value="single">单 Agent</option><option value="planned">先规划</option>
-<option value="self">自检</option><option value="team">独立协作</option></select></label>
-<button id="restart">重新开始</button></header><section id="log" aria-live="polite"></section>
-<p id="state" role="status"></p><form><input aria-label="问题" maxlength="4000" placeholder="输入 Python 版本或问题"><button id="send">发送</button></form>
-<div><button id="resume" hidden>恢复工单</button> <button id="edit" hidden>修改问题</button> <button id="cancel" hidden>取消后续步骤</button> <button id="confirm" hidden>确认建单</button> <button id="reject" hidden>取消草稿</button></div></main>
-<script src="/static/support.js"></script></html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f8f5">
+<title>Kaiji · Python 报错排查</title>
+<link rel="icon" href="/static/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/support.css">
+<script defer src="/static/answer.js"></script>
+<script defer src="/static/support.js"></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="chat" viewBox="0 0 24 24"><path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-6 3v-4q-1-1-1-3V7a3 3 0 0 1 3-3Z"/><path d="M8 9h8M8 13h5"/></symbol>
+  <symbol id="graph" viewBox="0 0 24 24"><path d="M4 20V10m7 10V4m7 16v-7M2 20h20"/></symbol>
+  <symbol id="arr" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></symbol>
+  <symbol id="stack" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3.5"/><path d="M4 6v12c0 5 16 5 16 0V6M4 12c0 5 16 5 16 0"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><path d="M4 7a9 9 0 1 1-1 8M3 3v5h5m4-1v6l4 2"/></symbol>
+  <symbol id="flow" viewBox="0 0 24 24"><path d="M5 7v7a4 4 0 0 0 4 4h7M5 7c4 0 4-5 0-5S1 7 5 7Zm14 14c4 0 4-6 0-6s-4 6 0 6ZM6 12h7q6 0 6-6m-3 2 3-4 3 4"/></symbol>
+  <symbol id="send-icon" viewBox="0 0 24 24"><path d="m4 12 8-8 8 8m-8 9V4"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></symbol>
+</svg>
+<header class="top">
+ <div class="shell bar">
+  <a href="/support" class="brand"><img src="/static/mark.svg" alt="" width="37" height="37"><b>Kaiji</b><span>Python 报错排查</span></a>
+  <nav aria-label="功能">
+   <button id="desk" aria-pressed="true"><svg><use href="#chat"/></svg>排查台</button>
+   <button id="bench" aria-pressed="false"><svg><use href="#graph"/></svg>评测记录</button>
+  </nav>
+  <div class="tools"><button id="manual" class="plain" aria-label="使用指南"><svg><use href="#book"/></svg>使用指南</button>
+  <button id="restart" class="outline"><svg><use href="#plus"/></svg>新会话</button></div>
+ </div>
+</header>
+<main class="shell" id="work">
+ <div class="settings">
+  <div class="selectors">
+    <label><span class="sr">会话模式</span>
+    <select id="mode" aria-label="会话模式">
+     <option value="offline">离线排查</option><option value="live" disabled>实时模型 · 需要密钥</option><option value="replay">历史录制</option>
+    </select></label>
+    <label id="strategy-label" hidden><span class="sr">协作方式</span>
+    <select id="strategy" aria-label="协作方式"><option value="single">单 Agent</option><option value="planned">规则规划</option><option value="self">回答自检</option><option value="team">多 Agent 核验</option></select></label>
+    <span id="mode-note">本地规则决策 · 不调用模型</span>
+  </div>
+  <span id="connection" role="status">连接文档服务中</span>
+ </div>
+ <div class="grid">
+  <section class="workspace" aria-label="排查对话">
+   <div id="welcome">
+    <div class="hero">
+     <div class="intro">
+      <div class="badge">CPython <strong>3.11</strong><i></i><strong>3.12</strong></div>
+      <h1>这行 Python<br>为什么会报错？</h1>
+      <p>按版本查签名，回到文档原文找依据。</p>
+     </div>
+    </div>
+    <div class="examples">
+     <h2>从一个例子开始</h2>
+     <button class="example" id="first" data-ask="sqlite3.connect(':memory:', autocommit=True) 报 TypeError，这个参数能用吗？">
+      <span class="token hot">TypeError</span>
+      <span class="example-body"><b>为什么 autocommit 是无效参数？</b><code>sqlite3.connect(':memory:', autocommit=True)</code></span>
+      <svg><use href="#arr"/></svg>
+     </button>
+     <button class="example" data-ask="对比 Python 3.11 和 3.12 的 sqlite3.connect，两个版本都列出了 autocommit 吗？">
+      <span class="token">版本对比</span>
+      <span class="example-body"><b>换到 3.12，连接参数变了吗？</b><code>sqlite3.connect</code></span>
+      <svg><use href="#arr"/></svg>
+     </button>
+     <button class="example" data-ask="Python 3.12 的 asyncio.wait_for 签名还支持 loop 参数吗？">
+      <span class="token blue">异步任务</span>
+      <span class="example-body"><b>wait_for 还能传 loop 吗？</b><code>asyncio.wait_for</code></span>
+      <svg><use href="#arr"/></svg>
+     </button>
+    </div>
+   </div>
+   <div id="log" role="log" aria-live="polite" aria-relevant="additions" hidden></div>
+   <div class="compose">
+    <p id="state" role="status" hidden></p>
+    <div id="choices" class="actions"></div>
+    <form id="form">
+     <textarea id="question" rows="2" maxlength="4000" aria-label="输入报错或问题" placeholder="粘贴报错，或输入 Python 版本和函数名…" disabled></textarea>
+     <div class="form-bottom"><span id="hint">Enter 发送，Shift + Enter 换行</span>
+      <button id="cancel" type="button" hidden>停止后续步骤</button>
+      <button id="send" class="primary" disabled><span>发送</span><svg><use href="#send-icon"/></svg></button>
+     </div>
+    </form>
+    <p class="privacy">请先移除密钥和个人信息。只有你确认后，工单才会写入本机。</p>
+   </div>
+  </section>
+  <aside aria-label="排查信息">
+   <section class="panel progress">
+    <h2><svg><use href="#flow"/></svg>查证进度</h2>
+    <ol id="route">
+     <li><strong>确认环境</strong><span id="versions">等待问题与 Python 版本</span></li>
+     <li><strong>检索文档</strong><span id="searches">按对应版本查询签名</span></li>
+     <li><strong>回查原文</strong><span id="checks">核对段落与源码行号</span></li>
+     <li><strong>给出答复</strong><span id="finish">附原文，可继续提单</span></li>
+    </ol>
+    <section id="measures" hidden></section>
+   </section>
+   <section class="panel notes">
+    <h2><svg><use href="#stack"/></svg>本机记忆</h2>
+    <p id="memory-text">还没保存 Python 版本。</p>
+    <div class="actions" id="memory-actions">
+     <button data-save="3.11">记住 3.11</button><button data-save="3.12">记住 3.12</button>
+     <button id="forget" hidden>忘记版本</button>
+    </div>
+    <button id="memory" class="link">查看全部记忆 <svg><use href="#arr"/></svg></button>
+   </section>
+   <button id="resume" class="panel resume"><svg><use href="#clock"/></svg><span>恢复上次工单</span><svg><use href="#arr"/></svg></button>
+   <p id="scope">当前为离线空间，记忆和工单保存在本机。</p>
+  </aside>
+ </div>
+</main>
+<main class="shell" id="evaluation" hidden>
+ <div class="eval-head"><small>Kaiji / 评测</small><h1>每个结果，都能回到原题</h1>
+ <p>封存实验的离线汇总。切换模式、发送问题都不会改动这里的数字。</p></div>
+ <div id="report"></div>
+</main>
+<dialog id="guide">
+ <div class="dialog-title"><h2>三分钟体验 Kaiji</h2><button id="close-guide" aria-label="关闭指南">×</button></div>
+ <ol>
+  <li>在离线排查中点第一条报错，补充 3.11。打开回答下方的原文，检查参数列表。</li>
+  <li>点版本对比，查看 3.12 新增的 autocommit。展开时间线，看看工具执行顺序。</li>
+  <li>点准备工单，核对草稿。新建会话后点恢复上次工单，再决定确认或取消。</li>
+ </ol>
+ <h3>可以查什么</h3>
+ <p>内置 17 条 CPython 3.11.0 和 3.12.0 签名，涵盖 sqlite3.connect 和常用 asyncio API。没有命中时只能说明样本里缺少依据。这里不会运行你的代码。</p>
+ <h3>三种模式</h3>
+ <p>离线排查用规则选工具。历史录制逐步播放旧回答，其中可能包含超出签名的建议。实时模型使用 DeepSeek Flash Max，会发送输入并产生 API 费用，只在服务端有密钥且启用实时功能时可选。</p>
+ <p>本机记忆需明确保存。新会话清空当前对话，保留已保存的记忆和工单。审批草稿 30 分钟有效。清除 Cookie 会失去该浏览器的恢复身份。</p>
+ <button class="primary" id="got-it">回到排查台</button>
+</dialog>
+</body>
+</html>

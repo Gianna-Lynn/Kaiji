@@ -138,8 +138,14 @@ class SupportSession:
                 ):
                     self.version = None
                     self.chat.reset()
+                    # 离线跟问也有独立状态，切换或清除版本后不得复用旧问题建单。
+                    if self.local:
+                        self.local.reset()
                     self.evidence.clear()
                     self.pending = self.confirmed = None
+                    if self.approvals:
+                        # 持久化的草稿仍可恢复，切换环境之后须重新展示才能确认。
+                        self.approvals.displayed = None
             return outcome
         if command in {"/resume", "/confirm", "/reject", "/edit"} or command.startswith("/edit "):
             if self.approvals:
@@ -198,6 +204,7 @@ class SupportSession:
             plan = plan_for(user_request, self.version or recalled.get("version"))
         if self.local:
             self.local.prepare(user_request, plan)
+            plan = self.local.plan
         if self.team:
             team_result = await asyncio.to_thread(self.team.run, text, plan)
             for source in team_result["sources"]:

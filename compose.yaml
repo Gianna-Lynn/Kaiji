@@ -1,0 +1,16 @@
+services:
+  kaiji:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8080"
+    init: true
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    volumes:
+      - desk-data:/app/.cache
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+volumes:
+  desk-data:

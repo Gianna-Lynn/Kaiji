@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kaiji-agent"
-version = "0.1.0"
-description = "A single-agent runtime with typed tool calling, bounded execution, workflow comparisons, and reproducible evaluation."
+version = "0.2.0"
+description = "Python 报错排查 Agent，按版本查证 CPython 原文，支持本机审批、任务回放和评测。"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115,<1",
@@ -26,7 +26,7 @@ service = ["fastapi>=0.116,<1", "uvicorn>=0.35,<1", "websockets>=13,<17"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-kaiji = ["resources/*.json", "resources/*.md", "web_static/*.html", "web_static/*.js", "web_static/*.css", "web_static/*.json"]
+kaiji = ["resources/*.json", "resources/*.md", "web_static/*.svg", "web_static/*.html", "web_static/*.js", "web_static/*.css", "web_static/*.json"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

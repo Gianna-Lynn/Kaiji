@@ -47,7 +47,8 @@ async def replay(socket, database):
             await socket.send_json({"status": "no_draft"})
 
 
-async def live_conversation(socket, registry, database, ledger, *, memory=None, strategy="single", approvals=None):
+async def live_conversation(socket, registry, database, ledger, *, memory=None, strategy="single", approvals=None,
+                            offline=False):
     """按步推送进度。运行期间只接受取消，断开时等当前工具释放资源。"""
     from kaiji.support import SupportSession
 
@@ -66,8 +67,11 @@ async def live_conversation(socket, registry, database, ledger, *, memory=None, 
             cancel.set()
 
     session = SupportSession(registry, database, ledger, progress=progress, cancel=cancel, memory=memory,
-                             strategy=strategy, approvals=approvals)
-    await socket.send_json({"ready": True})
+                             strategy=strategy, approvals=approvals, offline=offline)
+    hello = {"ready": True}
+    if memory is not None:
+        hello["profile"] = {item.key: item.value for item in memory.items() if item.key in {"version", "os", "upgrade"}}
+    await socket.send_json(hello)
     incoming = asyncio.create_task(socket.receive_text())
     work = None
     try:
@@ -124,14 +128,19 @@ def same_local_origin(socket: WebSocket) -> bool:
 
 
 def mount_support(app, server, database, ledger):
-    """挂载本地网页与实时、回放两种会话入口。"""
+    """挂载本机网页及互相隔离的离线、实时和历史回放会话。"""
+    @app.get("/api/support/config", include_in_schema=False)
+    async def capabilities():
+        """只说明是否启用实时功能，绝不向浏览器传递密钥及服务路径。"""
+        return {"live": bool(server and os.getenv("DEEPSEEK_API_KEY"))}
+
     @app.get("/support", include_in_schema=False)
     def page(request: Request):
         """为本机浏览器分配随机、仅 HTTP 可读的资料标识。"""
         response = FileResponse(STATIC / "support.html", headers={
             "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
-            "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "Content-Security-Policy": "default-src 'self'; style-src 'self'; "
                                        "object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         })
         if not re.fullmatch(r"[a-f0-9]{64}", request.cookies.get("kaiji_profile", "")):
@@ -150,18 +159,22 @@ def mount_support(app, server, database, ledger):
         try:
             if mode == "replay":
                 await replay(socket, database.with_name("replay-" + database.name))
-            elif mode == "live" and server and os.getenv("DEEPSEEK_API_KEY"):
-                from kaiji.support_mcp import open_registry
+            elif mode == "offline" or (mode == "live" and server and os.getenv("DEEPSEEK_API_KEY")):
+                from kaiji.support_mcp import BUILTIN, open_registry
                 from kaiji.team import STRATEGIES
                 strategy = socket.query_params.get("strategy", "single")
-                if strategy not in STRATEGIES:
+                offline = mode == "offline"
+                if strategy not in STRATEGIES or (offline and strategy != "single"):
                     await socket.close(code=1008)
                     return
-                async with open_registry(sys.executable, server) as registry:
-                    memory = MemoryStore(database.with_name("web-memory.sqlite"), owner)
-                    approvals = Approvals(database, owner, "web")
-                    await live_conversation(socket, registry, database, ledger, memory=memory,
-                                            strategy=strategy, approvals=approvals)
+                # 离线模式永远用随包样本，不继承实时的自定义服务、账本行为或工单。
+                path = database.with_name("offline-" + database.name) if offline else database
+                name = "offline-memory.sqlite" if offline else "web-memory.sqlite"
+                async with open_registry(sys.executable, BUILTIN if offline else server) as registry:
+                    memory = MemoryStore(path.with_name(name), owner)
+                    approvals = Approvals(path, owner, "web")
+                    await live_conversation(socket, registry, path, ledger, memory=memory,
+                                            strategy=strategy, approvals=approvals, offline=offline)
             else:
                 await socket.send_json({"error": "实时模式需要配置文档服务和 DeepSeek 密钥。"})
                 await socket.close()
