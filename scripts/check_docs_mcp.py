@@ -6,11 +6,11 @@ import sys
 from pathlib import Path
 
 from kaiji.models import ToolCall
-from kaiji.support_mcp import open_registry
+from kaiji.support_mcp import BUILTIN, open_registry
 from kaiji.tools import ToolExecutor
 
 
-async def check(server: Path):
+async def check(server: Path | str):
     """执行真实 stdio 往返并核对结构化工具结果。"""
     async with open_registry(sys.executable, server) as registry:
         executor = ToolExecutor(registry)
@@ -34,5 +34,5 @@ async def check(server: Path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("server", type=Path)
+    parser.add_argument("server", nargs="?", default=BUILTIN)
     asyncio.run(check(parser.parse_args().server))

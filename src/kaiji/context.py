@@ -102,10 +102,12 @@ class ContextBuilder:
         self._archive: OrderedDict[str, str] = OrderedDict()
         self.stats: list[ContextStats] = []
         self.profile = ""
+        self.skills: list[str] = []
 
     def reset(self):
         """清除引用句柄和本轮统计。"""
         self.profile = ""
+        self.skills.clear()
         self._archive.clear()
         self.stats.clear()
 
@@ -151,6 +153,7 @@ class ContextBuilder:
         if len(current) == 1:
             self.stats.clear()
         profile = [Message(role="user", content=self.profile)] if self.profile else []
+        profile.extend(Message(role="user", content="本轮排查流程 " + skill) for skill in self.skills)
         profile_cost = sum(map(message_cost, profile))
         before = sum(map(message_cost, history)) + sum(map(message_cost, current)) + profile_cost
         groups: list[list[Message]] = []

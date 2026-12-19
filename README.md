@@ -13,9 +13,9 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m kaiji.web
 ```
 
-打开 [本机支持页](http://127.0.0.1:8000/support)，选择录制回放。它重用历史模型回答，确认时真实写入独立 SQLite 库。离线回放无需密钥。实时路径使用 DeepSeek Flash Max、只读 MCP 服务和本地账本，当前样例覆盖 Python 3.11 / 3.12 的 sqlite3、asyncio 相关文档。
+打开 [本机支持页](http://127.0.0.1:8000/support)，选择录制回放。它重用历史模型回答，确认时真实写入独立 SQLite 库。离线回放无需密钥。运行 `python scripts/check_docs_mcp.py` 可离线启动随包提供的 MCP 服务，验证搜索与回查。实时路径需要本机 DEEPSEEK_API_KEY，使用 DeepSeek Flash Max 和本地账本，默认文档库含 17 条 Python 3.11 / 3.12 的 sqlite3、asyncio 签名。
 
-[开发路线](docs/roadmap.md) · [按阶段读代码](docs/updates/README.md) · [实时会话](docs/support-assistant.md) · [外部 MCP](docs/support-mcp.md)
+[开发路线](docs/roadmap.md) · [按阶段读代码](docs/updates/README.md) · [实时会话](docs/support-assistant.md) · [内置与外部 MCP](docs/support-mcp.md)
 
 ## Runtime 教学入口
 

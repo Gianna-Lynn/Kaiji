@@ -461,7 +461,7 @@ def create_app(
     logger: AuditLogger | None = None,
     log_path: str | Path = "artifacts/web/chat-log.jsonl",
     log_content_enabled: bool | None = None,
-    support_server: Path | None = None,
+    support_server: Path | str | None = Path(__file__).with_name("docs_server.py"),
     support_database: Path = Path(".cache/web-tickets.sqlite"),
     support_ledger: Path = DEFAULT_LEDGER,
 ) -> FastAPI:
@@ -621,7 +621,8 @@ def main(argv: list[str] | None = None) -> int:
         default="artifacts/web/chat-log.jsonl",
         help="服务器本地 JSONL 日志路径",
     )
-    parser.add_argument("--support-server", type=Path, help="Azusa 文档 MCP 脚本")
+    parser.add_argument("--support-server", default=Path(__file__).with_name("docs_server.py"),
+                        help="本机文档 MCP 脚本或 HTTP 地址")
     args = parser.parse_args(argv)
     if not _is_loopback_host(args.host) and not args.allow_remote:
         parser.error("非 loopback host 必须同时指定 --allow-remote；服务没有认证")

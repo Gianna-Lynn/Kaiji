@@ -1,0 +1,121 @@
+[
+  {
+    "version": "3.11.0",
+    "title": "sqlite3.connect",
+    "evidence_id": "605d10915043c992819ad1123f70ad23dede57b463cf14f8782ae22733be9527:258-261",
+    "url": "https://github.com/python/cpython/blob/deaf509e8fc6e0363bd6f26d52ad42f976ec42f2/Doc/library/sqlite3.rst#L258-L261",
+    "text": ".. function:: connect(database, timeout=5.0, detect_types=0, \\\n                      isolation_level=\"DEFERRED\", check_same_thread=True, \\\n                      factory=sqlite3.Connection, cached_statements=128, \\\n                      uri=False)"
+  },
+  {
+    "version": "3.11.0",
+    "title": "asyncio.create_task",
+    "evidence_id": "6be7c02bbb65a6cb5446a14ccbfeca6f757caf74dc0028b10ccaa90690d3e6b4:233-233",
+    "url": "https://github.com/python/cpython/blob/deaf509e8fc6e0363bd6f26d52ad42f976ec42f2/Doc/library/asyncio-task.rst#L233-L233",
+    "text": ".. function:: create_task(coro, *, name=None, context=None)"
+  },
+  {
+    "version": "3.11.0",
+    "title": "asyncio.TaskGroup",
+    "evidence_id": "6be7c02bbb65a6cb5446a14ccbfeca6f757caf74dc0028b10ccaa90690d3e6b4:311-311",
+    "url": "https://github.com/python/cpython/blob/deaf509e8fc6e0363bd6f26d52ad42f976ec42f2/Doc/library/asyncio-task.rst#L311-L311",
+    "text": ".. class:: TaskGroup()"
+  },
+  {
+    "version": "3.11.0",
+    "title": "asyncio.sleep",
+    "evidence_id": "6be7c02bbb65a6cb5446a14ccbfeca6f757caf74dc0028b10ccaa90690d3e6b4:379-379",
+    "url": "https://github.com/python/cpython/blob/deaf509e8fc6e0363bd6f26d52ad42f976ec42f2/Doc/library/asyncio-task.rst#L379-L379",
+    "text": ".. coroutinefunction:: sleep(delay, result=None)"
+  },
+  {
+    "version": "3.11.0",
+    "title": "asyncio.timeout",
+    "evidence_id": "6be7c02bbb65a6cb5446a14ccbfeca6f757caf74dc0028b10ccaa90690d3e6b4:569-569",
+    "url": "https://github.com/python/cpython/blob/deaf509e8fc6e0363bd6f26d52ad42f976ec42f2/Doc/library/asyncio-task.rst#L569-L569",
+    "text": ".. coroutinefunction:: timeout(delay)"
+  },
+  {
+    "version": "3.11.0",
+    "title": "asyncio.wait_for",
+    "evidence_id": "6be7c02bbb65a6cb5446a14ccbfeca6f757caf74dc0028b10ccaa90690d3e6b4:688-688",
+    "url": "https://github.com/python/cpython/blob/deaf509e8fc6e0363bd6f26d52ad42f976ec42f2/Doc/library/asyncio-task.rst#L688-L688",
+    "text": ".. coroutinefunction:: wait_for(aw, timeout)"
+  },
+  {
+    "version": "3.11.0",
+    "title": "asyncio.wait",
+    "evidence_id": "6be7c02bbb65a6cb5446a14ccbfeca6f757caf74dc0028b10ccaa90690d3e6b4:748-748",
+    "url": "https://github.com/python/cpython/blob/deaf509e8fc6e0363bd6f26d52ad42f976ec42f2/Doc/library/asyncio-task.rst#L748-L748",
+    "text": ".. coroutinefunction:: wait(aws, *, timeout=None, return_when=ALL_COMPLETED)"
+  },
+  {
+    "version": "3.11.0",
+    "title": "asyncio.to_thread",
+    "evidence_id": "6be7c02bbb65a6cb5446a14ccbfeca6f757caf74dc0028b10ccaa90690d3e6b4:829-829",
+    "url": "https://github.com/python/cpython/blob/deaf509e8fc6e0363bd6f26d52ad42f976ec42f2/Doc/library/asyncio-task.rst#L829-L829",
+    "text": ".. coroutinefunction:: to_thread(func, /, *args, **kwargs)"
+  },
+  {
+    "version": "3.12.0",
+    "title": "sqlite3.connect",
+    "evidence_id": "84b20c22a0201ccaa0ff584a224d743cc1eb6d0dc0409210ab8f11b910ea51ca:259-263",
+    "url": "https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Doc/library/sqlite3.rst#L259-L263",
+    "text": ".. function:: connect(database, timeout=5.0, detect_types=0, \\\n                      isolation_level=\"DEFERRED\", check_same_thread=True, \\\n                      factory=sqlite3.Connection, cached_statements=128, \\\n                      uri=False, *, \\\n                      autocommit=sqlite3.LEGACY_TRANSACTION_CONTROL)"
+  },
+  {
+    "version": "3.12.0",
+    "title": "asyncio.create_task",
+    "evidence_id": "0c1c68c396513e56f06b6709c02efe5095048e591f0e9e241041cbf8b8303b1e:241-241",
+    "url": "https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Doc/library/asyncio-task.rst#L241-L241",
+    "text": ".. function:: create_task(coro, *, name=None, context=None)"
+  },
+  {
+    "version": "3.12.0",
+    "title": "asyncio.TaskGroup",
+    "evidence_id": "0c1c68c396513e56f06b6709c02efe5095048e591f0e9e241041cbf8b8303b1e:324-324",
+    "url": "https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Doc/library/asyncio-task.rst#L324-L324",
+    "text": ".. class:: TaskGroup()"
+  },
+  {
+    "version": "3.12.0",
+    "title": "asyncio.sleep",
+    "evidence_id": "0c1c68c396513e56f06b6709c02efe5095048e591f0e9e241041cbf8b8303b1e:392-392",
+    "url": "https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Doc/library/asyncio-task.rst#L392-L392",
+    "text": ".. coroutinefunction:: sleep(delay, result=None)"
+  },
+  {
+    "version": "3.12.0",
+    "title": "asyncio.eager_task_factory",
+    "evidence_id": "0c1c68c396513e56f06b6709c02efe5095048e591f0e9e241041cbf8b8303b1e:535-535",
+    "url": "https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Doc/library/asyncio-task.rst#L535-L535",
+    "text": ".. function:: eager_task_factory(loop, coro, *, name=None, context=None)"
+  },
+  {
+    "version": "3.12.0",
+    "title": "asyncio.timeout",
+    "evidence_id": "0c1c68c396513e56f06b6709c02efe5095048e591f0e9e241041cbf8b8303b1e:631-631",
+    "url": "https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Doc/library/asyncio-task.rst#L631-L631",
+    "text": ".. function:: timeout(delay)"
+  },
+  {
+    "version": "3.12.0",
+    "title": "asyncio.wait_for",
+    "evidence_id": "0c1c68c396513e56f06b6709c02efe5095048e591f0e9e241041cbf8b8303b1e:744-744",
+    "url": "https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Doc/library/asyncio-task.rst#L744-L744",
+    "text": ".. coroutinefunction:: wait_for(aw, timeout)"
+  },
+  {
+    "version": "3.12.0",
+    "title": "asyncio.wait",
+    "evidence_id": "0c1c68c396513e56f06b6709c02efe5095048e591f0e9e241041cbf8b8303b1e:804-804",
+    "url": "https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Doc/library/asyncio-task.rst#L804-L804",
+    "text": ".. coroutinefunction:: wait(aws, *, timeout=None, return_when=ALL_COMPLETED)"
+  },
+  {
+    "version": "3.12.0",
+    "title": "asyncio.to_thread",
+    "evidence_id": "0c1c68c396513e56f06b6709c02efe5095048e591f0e9e241041cbf8b8303b1e:889-889",
+    "url": "https://github.com/python/cpython/blob/0fb18b02c8ad56299d6a2910be0bab8ad601ef24/Doc/library/asyncio-task.rst#L889-L889",
+    "text": ".. coroutinefunction:: to_thread(func, /, *args, **kwargs)"
+  }
+]

@@ -15,7 +15,8 @@ from kaiji.evidence_review import review_answer
 from kaiji.memory import MemoryStore, VERSION, candidates, memory_note
 from kaiji.providers.openai_compatible import OpenAICompatibleConfig, OpenAICompatibleProvider
 from kaiji.runtime import AgentRuntime
-from kaiji.support_mcp import open_registry
+from kaiji.skills import load_skills
+from kaiji.support_mcp import BUILTIN, open_registry
 from kaiji.support_tickets import TicketDraft, submit_ticket
 from kaiji.tools import ToolDefinition, ToolExecutor
 
@@ -47,6 +48,7 @@ class SupportSession:
         self.last_ui_event = None
         registry.register(ToolDefinition("propose_ticket", "生成待用户确认的工单草稿，不写数据库。",
                                          TicketDraft, TicketDraft, lambda args: args.model_dump()))
+        self.available = {tool.name for tool in registry.definitions()}
         config = OpenAICompatibleConfig(base_url="https://api.deepseek.com", model="deepseek-flash",
                                         api_key_env="DEEPSEEK_API_KEY", system_prompt=PROMPT,
                                         max_tokens=4096, thinking="enabled", timeout_seconds=120,
@@ -106,15 +108,17 @@ class SupportSession:
         if self.last_ui_event:
             text = f"界面事件：{self.last_ui_event}\n用户输入：{text}"
             self.last_ui_event = None
+        skills = load_skills(text, self.available)
+        self.context.skills = list(skills.values())
         result = await asyncio.to_thread(self.chat.turn, text)
         drafts = []
         for tool in result.successful_tool_results:
-            if tool.tool_name == "get_evidence":
+            if tool.tool_name.split("__")[-1] == "get_evidence":
                 self.evidence[tool.output["evidence_id"]] = tool.output
             elif tool.tool_name == "propose_ticket":
                 drafts.append(TicketDraft.model_validate(tool.output))
         reply = {"status": result.stop_reason.value, "answer": result.answer,
-                 "context": self.context.report(), "memory_keys": sorted(recalled),
+                 "skills": list(skills), "context": self.context.report(), "memory_keys": sorted(recalled),
                  "memory_candidates": candidates(command) if self.memory else {},
                  "trace": [e.model_dump(mode="json") for e in result.trace]}
         if result.answer and drafts:
@@ -137,7 +141,13 @@ class SupportSession:
 
 async def interact(args):
     """保持 MCP 会话和跨轮上下文，可把完整决策轨迹写到单独的实验文件。"""
-    async with open_registry(args.server_python, args.server) as registry:
+    extra = {}
+    for spec in args.extra_server:
+        alias, sep, target = spec.partition("=")
+        if not sep or not target or alias in extra:
+            raise ValueError("额外服务格式为 别名=地址，别名必须唯一")
+        extra[alias] = target
+    async with open_registry(args.server_python, args.server, extra=extra) as registry:
         session = SupportSession(registry, args.database, args.ledger, args.review,
                                  context_policy=ContextPolicy(mode=args.context, budget=args.context_budget),
                                  memory=MemoryStore(args.memory_db, args.profile) if args.profile else None)
@@ -161,7 +171,8 @@ async def interact(args):
 def main():
     """解析本地数据库、预算账本和独立检索服务入口。"""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--server", type=Path, required=True)
+    parser.add_argument("--server", default=BUILTIN, help="本地文档 MCP 脚本或本机 Streamable HTTP 地址")
+    parser.add_argument("--extra-server", action="append", default=[], help="别名=脚本或本机服务地址")
     parser.add_argument("--server-python", default=sys.executable)
     parser.add_argument("--database", type=Path, default=Path("tickets.sqlite"))
     parser.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER)
