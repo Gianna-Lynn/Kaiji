@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from fastapi import Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 
+from kaiji.approvals import Approvals
 from kaiji.memory import MemoryStore
 from kaiji.support_tickets import TicketDraft, submit_ticket
 
@@ -46,7 +47,7 @@ async def replay(socket, database):
             await socket.send_json({"status": "no_draft"})
 
 
-async def live_conversation(socket, registry, database, ledger, *, memory=None, strategy="single"):
+async def live_conversation(socket, registry, database, ledger, *, memory=None, strategy="single", approvals=None):
     """按步推送进度。运行期间只接受取消，断开时等当前工具释放资源。"""
     from kaiji.support import SupportSession
 
@@ -65,7 +66,7 @@ async def live_conversation(socket, registry, database, ledger, *, memory=None, 
             cancel.set()
 
     session = SupportSession(registry, database, ledger, progress=progress, cancel=cancel, memory=memory,
-                             strategy=strategy)
+                             strategy=strategy, approvals=approvals)
     await socket.send_json({"ready": True})
     incoming = asyncio.create_task(socket.receive_text())
     work = None
@@ -91,8 +92,9 @@ async def live_conversation(socket, registry, database, ledger, *, memory=None, 
             reply = work.result()
             reply.pop("trace", None)
             ids = reply.get("draft", {}).get("evidence_ids", [])
-            reply["sources"] = [e for key, e in session.evidence.items()
-                                if key in ids or e["url"] in (reply.get("answer") or "")]
+            if "sources" not in reply:
+                reply["sources"] = [e for key, e in session.evidence.items()
+                                    if key in ids or e["url"] in (reply.get("answer") or "")]
             await socket.send_json(reply)
     finally:
         cancel.set()
@@ -136,7 +138,9 @@ def mount_support(app, server, database, ledger):
                     owner = socket.cookies.get("kaiji_profile", "")
                     memory = (MemoryStore(database.with_name("web-memory.sqlite"), owner)
                               if re.fullmatch(r"[a-f0-9]{64}", owner) else None)
-                    await live_conversation(socket, registry, database, ledger, memory=memory, strategy=strategy)
+                    approvals = Approvals(database, owner, "web") if memory else None
+                    await live_conversation(socket, registry, database, ledger, memory=memory,
+                                            strategy=strategy, approvals=approvals)
             else:
                 await socket.send_json({"error": "实时模式需要配置文档服务和 DeepSeek 密钥。"})
                 await socket.close()

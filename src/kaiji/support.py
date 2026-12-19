@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 
+from kaiji.approvals import Approvals
 from kaiji.chat import ChatSession
 from kaiji.context import ContextBuilder, ContextPolicy
 from kaiji.deepseek_budget import Budget, DEFAULT_LEDGER, MeteredTransport
@@ -36,9 +37,12 @@ class SupportSession:
 
     def __init__(self, registry, database: Path, ledger: Path, review: str = "off", *, progress=None, cancel=None,
                  context_policy: ContextPolicy = ContextPolicy(), memory: MemoryStore | None = None,
-                 strategy: str = "single"):
+                 strategy: str = "single", approvals: Approvals | None = None):
         if strategy not in STRATEGIES or (strategy != "single" and review != "off"):
             raise ValueError("请选择一种策略，旧核验实验只用于 single")
+        if approvals and approvals.database.resolve() != database.resolve():
+            raise ValueError("工单和审批必须共享数据库")
+        self.approvals = approvals
         self.strategy = strategy
         self.team = SupportTeam(registry, ledger, progress=progress, cancel=cancel) if strategy == "team" else None
         self.context = ContextBuilder(context_policy)
@@ -66,6 +70,18 @@ class SupportSession:
                                context=self.context)
         self.chat = ChatSession(uuid4().hex, runtime)
 
+    async def _stage(self, reply: dict, draft: TicketDraft) -> dict:
+        """本轮只展示真实保存的版本，禁止用新问题覆盖尚未确认的旧单。"""
+        if set(draft.evidence_ids) - self.evidence.keys():
+            return {**reply, "status": "invalid_draft", "answer": "草稿引用未核实，请重新准备。"}
+        if self.approvals is None:
+            self.pending = (uuid4().hex, draft)
+            return {**reply, "status": "awaiting_confirmation", "draft": draft.model_dump(mode="json")}
+        outcome = await asyncio.to_thread(self.approvals.stage, draft, self.evidence)
+        if outcome["status"] != "awaiting_confirmation":
+            reply = {k: v for k, v in reply.items() if k not in ("draft", "sources", "answer")}
+        return {**reply, **outcome}
+
     async def turn(self, text: str):
         """只接受界面层的确认命令，模型没有执行写入的工具。"""
         command = text.strip()
@@ -86,6 +102,19 @@ class SupportSession:
                     self.evidence.clear()
                     self.pending = self.confirmed = None
             return outcome
+        if command in {"/resume", "/confirm", "/reject", "/edit"} or command.startswith("/edit "):
+            if self.approvals:
+                try:
+                    outcome = await asyncio.to_thread(self.approvals.decide, command)
+                except ValueError:
+                    return {"status": "invalid_approval", "answer": "请检查草稿，修改格式为 /edit 新的问题描述。"}
+                if outcome["status"] == "created":
+                    self.last_ui_event = f"用户已确认，数据库已创建工单 {outcome['ticket_id']}。"
+                elif outcome["status"] == "rejected":
+                    self.last_ui_event = "用户拒绝了上一个草稿。再次申请需要重新准备。"
+                return outcome
+            if command not in {"/confirm", "/reject"}:
+                return {"status": "recovery_disabled", "answer": "请使用 --profile 和 --thread 启用审批恢复。"}
         if command == "/confirm":
             submission = self.pending or self.confirmed
             if submission is None:
@@ -100,6 +129,8 @@ class SupportSession:
             self.last_ui_event = "用户拒绝了上一个草稿。该草稿已失效；用户重新申请时需要再次调用 propose_ticket。"
             return {"status": "rejected"}
         self.pending = self.confirmed = None
+        if self.approvals:
+            self.approvals.displayed = None
         versions = set(VERSION.findall(text))
         if versions:
             self.version = next(iter(versions)) if len(versions) == 1 else None
@@ -123,7 +154,7 @@ class SupportSession:
             for source in team_result["sources"]:
                 self.evidence[source["evidence_id"]] = source
             if team_result["status"] == "awaiting_confirmation":
-                self.pending = (uuid4().hex, TicketDraft.model_validate(team_result["draft"]))
+                return await self._stage(team_result, TicketDraft.model_validate(team_result["draft"]))
             return team_result
         if self.strategy == "planned":
             self.context.skills.append(f"执行计划 {plan.steps}。需覆盖版本 {list(plan.versions)}。")
@@ -143,11 +174,7 @@ class SupportSession:
         if self.strategy == "planned":
             reply["plan"] = plan.steps
         if result.answer and drafts:
-            draft = drafts[-1]
-            if set(draft.evidence_ids) - self.evidence.keys():
-                return {**reply, "status": "invalid_draft", "answer": "草稿引用未核实，请重新准备。"}
-            self.pending = (uuid4().hex, draft)
-            reply.update(status="awaiting_confirmation", draft=draft.model_dump(mode="json"))
+            return await self._stage(reply, drafts[-1])
         elif result.answer and self.strategy == "self":
             sources = [e for e in self.evidence.values() if e["url"] in result.answer]
             if not sources:
@@ -185,7 +212,8 @@ async def interact(args):
         session = SupportSession(registry, args.database, args.ledger, args.review,
                                  context_policy=ContextPolicy(mode=args.context, budget=args.context_budget),
                                  memory=MemoryStore(args.memory_db, args.profile) if args.profile else None,
-                                 strategy=args.strategy)
+                                 strategy=args.strategy,
+                                 approvals=Approvals(args.database, args.profile, args.thread) if args.thread else None)
         stream = args.trace.open("x", encoding="utf8") if args.trace else None
         try:
             for line in sys.stdin:
@@ -197,7 +225,8 @@ async def interact(args):
                     stream.flush()
                 print(json.dumps({k:v for k,v in reply.items() if k != "trace"}, ensure_ascii=False), flush=True)
                 if reply["status"] == "awaiting_confirmation":
-                    print("/confirm 确认建单，/reject 取消", flush=True)
+                    print("/confirm 确认建单，/reject 取消" +
+                          ("，/edit 新描述，/resume 查看进度" if args.thread else ""), flush=True)
         finally:
             if stream:
                 stream.close()
@@ -213,12 +242,16 @@ def main():
     parser.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER)
     parser.add_argument("--trace", type=Path)
     parser.add_argument("--profile", help="为当前本机用户启用显式跨会话记忆")
+    parser.add_argument("--thread", help="指定可恢复的工单线程，须同时提供 --profile")
     parser.add_argument("--memory-db", type=Path, default=Path(".cache/memory.sqlite"))
     parser.add_argument("--context", choices=["full", "window", "summary", "hybrid"], default="hybrid")
     parser.add_argument("--context-budget", type=int, default=32_000)
     parser.add_argument("--strategy", choices=STRATEGIES, default="single")
     parser.add_argument("--review", choices=["off","single","self","verifier"], default="off")
-    asyncio.run(interact(parser.parse_args()))
+    args = parser.parse_args()
+    if args.thread is not None and (not args.profile or not args.thread):
+        parser.error("--thread 须为非空且与 --profile 一起使用")
+    asyncio.run(interact(args))
 
 
 if __name__ == "__main__":

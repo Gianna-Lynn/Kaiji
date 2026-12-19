@@ -10,7 +10,8 @@ function show(parent, tag, text) {
 function connect() {
   if (socket) socket.close();
   const replay = $("#mode").value === "replay";
-  $("#strategy-label").hidden = replay;
+  $("#resume").hidden = $("#strategy-label").hidden = replay;
+  $("#edit").hidden = true;
   const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/support/" + $("#mode").value + "?strategy=" + $("#strategy").value);
   socket = ws;
   log.replaceChildren();
@@ -43,6 +44,7 @@ function connect() {
       memory:"我的记忆", remembered:"已保存", forgotten:"已删除", missing_memory:"未找到记忆",
       memory_invalid:"请检查记忆格式", memory_disabled:"记忆未开启",
       cancelled:"已取消后续步骤", call_limit:"工具次数已达上限", token_limit:"模型用量达到上限", needs_version:"等待补充版本", completed:"支持答复", invalid_draft:"证据不足，草稿已拦截",
+      pending_exists:"已有草稿", expired:"草稿已过期", stale_draft:"请重新核对草稿", invalid_approval:"请检查修改内容",
       rejected:"草稿已取消", awaiting_confirmation:"工单草稿 · 等待确认", no_draft:"没有待确认草稿"
     }[data.status] || data.status));
     if (data.answer) show(card, "pre", data.answer);
@@ -65,7 +67,9 @@ function connect() {
       show(detail,"pre",source.text);
       const link = show(detail,"a","查看官方原文 ↗"); link.href = source.url;
     }
-    $("#confirm").hidden = $("#reject").hidden = !["created","awaiting_confirmation"].includes(data.status);
+    $("#confirm").hidden = $("#reject").hidden = data.status !== "awaiting_confirmation";
+    $("#edit").hidden = replay || data.status !== "awaiting_confirmation";
+    if (data.expires) show(card, "p", "有效期至 " + new Date(data.expires * 1000).toLocaleTimeString());
     $("#send").disabled = replay;
     state.textContent = data.status === "awaiting_confirmation" ? "确认后写入本地数据库。" : "";
   };
@@ -73,6 +77,7 @@ function connect() {
 function send(command, label) {
   if (!ready || socket.readyState !== WebSocket.OPEN) return;
   show(log,"p",label); ready = false;
+  $("#edit").hidden = true;
   $("#send").disabled = true; $("#confirm").hidden = $("#reject").hidden = true;
   state.textContent = "处理中…"; socket.send(command);
 }
@@ -86,6 +91,8 @@ $("#cancel").onclick = () => {
   $("#cancel").hidden = true;
   state.textContent = "正在等待当前调用结束…";
 };
+$("#resume").onclick = () => send("/resume","恢复工单");
+$("#edit").onclick = () => {input.value = "/edit "; input.focus();};
 $("#confirm").onclick = () => send("/confirm","确认建单");
 $("#reject").onclick = () => send("/reject","取消草稿");
 $("#restart").onclick = $("#mode").onchange = $("#strategy").onchange = connect;
