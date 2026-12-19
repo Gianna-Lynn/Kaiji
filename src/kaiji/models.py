@@ -55,6 +55,7 @@ class ProviderErrorCode(StrEnum):
     HTTP_ERROR = "http_error"
     INTERNAL_ERROR = "internal_error"
     CANCELLED = "cancelled"
+    CONTEXT_LIMIT = "context_limit"
     REQUEST_BUDGET_EXHAUSTED = "request_budget_exhausted"
 
 

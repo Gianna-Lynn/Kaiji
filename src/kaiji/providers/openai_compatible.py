@@ -269,7 +269,10 @@ class OpenAICompatibleProvider:
             "temperature": self._config.temperature,
             "stream": False,
         }
-        if self._config.multi_call_policy == "first_then_replan":
+        if not tools:
+            payload.pop("tools")
+            payload.pop("tool_choice")
+        elif self._config.multi_call_policy == "first_then_replan":
             payload["parallel_tool_calls"] = False
         if self._config.thinking is not None:
             payload["thinking"] = {"type": self._config.thinking}

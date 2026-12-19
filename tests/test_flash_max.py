@@ -99,3 +99,23 @@ def test_no_network_when_over_budget_or_wrong_effort(tmp_path, monkeypatch):
             json={"model": "deepseek-flash", "reasoning_effort": "high", "max_tokens": 100},
         ))
     assert transport.budget.summary()["requests"] == 0
+
+
+@pytest.mark.parametrize("error,retained", [
+    (httpx.ConnectError, 0),
+    (httpx.ConnectTimeout, 0),
+    (httpx.ReadTimeout, 2_129_920),
+    (httpx.WriteError, 2_129_920),
+])
+def test_only_definite_preconnect_failures_release(tmp_path, monkeypatch, error, retained):
+    """建立连接前的确定失败释放额度，已进入读写阶段的失败保留额度。"""
+    def disconnected(self, request):
+        raise error("模拟传输故障")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", disconnected)
+    monkeypatch.setenv("KAIJI_FAKE", "dummy")
+    budget = Budget(tmp_path / "ledger.sqlite")
+    result = flash(MeteredTransport(budget)).decide([])
+    assert result.failure is not None
+    assert budget.summary()["reserved"] == retained
+    assert budget.summary()["settled"] == 0

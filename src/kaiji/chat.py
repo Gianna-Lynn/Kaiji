@@ -74,6 +74,8 @@ class ChatSession:
         """清空当前会话历史，不影响其他会话。"""
 
         self._history.clear()
+        if self._runtime.context:
+            self._runtime.context.reset()
 
 
 class ChatSessionManager:

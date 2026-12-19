@@ -84,7 +84,12 @@ class MeteredTransport(httpx.BaseTransport):
         key = self.budget.reserve(body["max_tokens"])
         # Provider 每次决定都会新建和关闭 Client，底层连接按次独立关闭。
         with httpx.HTTPTransport(retries=0) as transport:
-            response = transport.handle_request(request)
+            try:
+                response = transport.handle_request(request)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                # 未建立连接，没有发出 HTTP 正文。其他读写异常仍保留全部预留。
+                self.budget.settle(key, 0, 0)
+                raise
             try:
                 data = response.read()
                 if response.is_success:

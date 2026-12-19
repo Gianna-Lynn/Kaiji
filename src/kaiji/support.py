@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from kaiji.chat import ChatSession
+from kaiji.context import ContextBuilder, ContextPolicy
 from kaiji.deepseek_budget import Budget, DEFAULT_LEDGER, MeteredTransport
 from kaiji.evidence_review import review_answer
 from kaiji.providers.openai_compatible import OpenAICompatibleConfig, OpenAICompatibleProvider
@@ -22,13 +23,17 @@ PROMPT = """你是 Python 软件支持助手，文档覆盖 Python 3.11 与 3.12
 如果版本差异会影响答案而用户未给出版本，先追问版本并结束本轮。
 资料查证使用 search_docs，然后用 get_evidence 读取最相关段落，正式答复链接到刚回查的原文。
 证据不足且无法通过澄清解决，或用户要求升级时，用 propose_ticket 提交草稿并结束本轮。
+如果工具返回归档 handle，可用 read_context_page 按页读取缺失原文。预览不足以证明的内容必须回查。
 草稿只包含用户提供的事实和回查过的证据编号。不要声称工单已创建。可以同时调用多个独立的只读工具。草稿必须单独提交。工具失败后可以改变查询，禁止引用失败内容。"""
 
 
 class SupportSession:
     """管理只读推理、待确认草稿和可重复的用户确认。"""
 
-    def __init__(self, registry, database: Path, ledger: Path, review: str = "off", *, progress=None, cancel=None):
+    def __init__(self, registry, database: Path, ledger: Path, review: str = "off", *, progress=None, cancel=None,
+                 context_policy: ContextPolicy = ContextPolicy()):
+        self.context = ContextBuilder(context_policy)
+        registry.register(self.context.page_tool())
         self.database = database
         self.ledger = ledger
         self.review = review
@@ -46,7 +51,8 @@ class SupportSession:
                                         multi_call_policy="batch")
         provider = OpenAICompatibleProvider(config, registry, transport=MeteredTransport(Budget(ledger)))
         runtime = AgentRuntime(provider, ToolExecutor(registry), max_steps=7, max_calls=12,
-                               max_tokens=80_000, replan_reads=True, progress=progress, cancel=cancel)
+                               max_tokens=80_000, replan_reads=True, progress=progress, cancel=cancel,
+                               context=self.context)
         self.chat = ChatSession(uuid4().hex, runtime)
 
     async def turn(self, text: str):
@@ -87,6 +93,7 @@ class SupportSession:
             elif tool.tool_name == "propose_ticket":
                 drafts.append(TicketDraft.model_validate(tool.output))
         reply = {"status": result.stop_reason.value, "answer": result.answer,
+                 "context": self.context.report(),
                  "trace": [e.model_dump(mode="json") for e in result.trace]}
         if result.answer and drafts:
             draft = drafts[-1]
@@ -109,7 +116,8 @@ class SupportSession:
 async def interact(args):
     """保持 MCP 会话和跨轮上下文，可把完整决策轨迹写到单独的实验文件。"""
     async with open_registry(args.server_python, args.server) as registry:
-        session = SupportSession(registry, args.database, args.ledger, args.review)
+        session = SupportSession(registry, args.database, args.ledger, args.review,
+                                 context_policy=ContextPolicy(mode=args.context, budget=args.context_budget))
         stream = args.trace.open("x", encoding="utf8") if args.trace else None
         try:
             for line in sys.stdin:
@@ -135,6 +143,8 @@ def main():
     parser.add_argument("--database", type=Path, default=Path("tickets.sqlite"))
     parser.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER)
     parser.add_argument("--trace", type=Path)
+    parser.add_argument("--context", choices=["full", "window", "summary", "hybrid"], default="hybrid")
+    parser.add_argument("--context-budget", type=int, default=32_000)
     parser.add_argument("--review", choices=["off","single","self","verifier"], default="off")
     asyncio.run(interact(parser.parse_args()))
 

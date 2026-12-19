@@ -7,6 +7,7 @@ from collections.abc import Callable, Generator, Sequence
 from threading import Event
 from typing import Protocol
 
+from kaiji.context import ContextBuilder, ContextOverflow
 from kaiji.models import (
     Message,
     ModelCallMetadata,
@@ -46,6 +47,7 @@ class AgentRuntime:
         replan_reads: bool = False,
         progress: Callable[[dict], None] | None = None,
         cancel: Event | None = None,
+        context: ContextBuilder | None = None,
     ) -> None:
         if type(max_steps) is not int or max_steps < 1:
             raise ValueError("max_steps 必须是真正的正整数")
@@ -64,6 +66,7 @@ class AgentRuntime:
         self._replan_reads = replan_reads
         self._progress = progress
         self._cancel = cancel
+        self.context = context
         self._decision_provider = decision_provider
         self._executor = executor
         self._max_steps = max_steps
@@ -134,11 +137,14 @@ class AgentRuntime:
                 trace.append(TraceEvent(step=step, event="model_failure", data=model_calls[-1].model_dump(mode="json")))
                 return finish(StopReason.CANCELLED)
             try:
-                model_call = self._decision_provider.decide(
-                    [
-                        message.model_copy(deep=True)
-                        for message in [*history_messages, *messages]
-                    ]
+                projected = (self.context.build(history_messages, messages)
+                             if self.context else [*history_messages, *messages])
+                model_call = self._decision_provider.decide([m.model_copy(deep=True) for m in projected])
+            except ContextOverflow:
+                model_call = ModelCallResult(
+                    failure=ProviderFailure(code=ProviderErrorCode.CONTEXT_LIMIT,
+                                            message="当前必要消息超过上下文限制", retryable=False),
+                    metadata=ModelCallMetadata(model="context_limit", latency_ms=0),
                 )
             except Exception as exc:  # Provider 未预期异常也不能击穿 Runtime。
                 model_call = ModelCallResult(

@@ -1,0 +1,17 @@
+{"case": 0, "mode": "full", "bytes_estimate": 6664, "available": 4, "input_tokens": 1199, "output_tokens": 225, "correct": 4, "failure": null}
+{"case": 0, "mode": "window", "bytes_estimate": 1331, "available": 1, "input_tokens": 261, "output_tokens": 140, "correct": 1, "failure": null}
+{"case": 0, "mode": "summary", "bytes_estimate": 386, "available": 3, "input_tokens": 107, "output_tokens": 212, "correct": 3, "failure": null}
+{"case": 0, "mode": "hybrid", "bytes_estimate": 1522, "available": 4, "input_tokens": 302, "output_tokens": 186, "correct": 4, "failure": null}
+{"case": 1, "mode": "window", "bytes_estimate": 1331, "available": 1, "input_tokens": 261, "output_tokens": 184, "correct": 1, "failure": null}
+{"case": 1, "mode": "summary", "bytes_estimate": 387, "available": 3, "input_tokens": 107, "output_tokens": 286, "correct": 3, "failure": null}
+{"case": 1, "mode": "hybrid", "bytes_estimate": 1523, "available": 4, "input_tokens": null, "output_tokens": null, "correct": 0, "failure": "transport_error"}
+{"case": 1, "mode": "hybrid", "bytes_estimate": 1523, "available": 4, "input_tokens": 302, "output_tokens": 101, "correct": 4, "failure": null}
+{"case": 1, "mode": "full", "bytes_estimate": 6665, "available": 4, "input_tokens": 1199, "output_tokens": 200, "correct": 4, "failure": null}
+{"case": 2, "mode": "summary", "bytes_estimate": 386, "available": 3, "input_tokens": 107, "output_tokens": 432, "correct": 3, "failure": null}
+{"case": 2, "mode": "hybrid", "bytes_estimate": 1522, "available": 4, "input_tokens": 302, "output_tokens": 99, "correct": 4, "failure": null}
+{"case": 2, "mode": "full", "bytes_estimate": 6664, "available": 4, "input_tokens": 1199, "output_tokens": 126, "correct": 4, "failure": null}
+{"case": 2, "mode": "window", "bytes_estimate": 1331, "available": 1, "input_tokens": 261, "output_tokens": 127, "correct": 1, "failure": null}
+{"case": 3, "mode": "hybrid", "bytes_estimate": 1523, "available": 4, "input_tokens": 302, "output_tokens": 156, "correct": 4, "failure": null}
+{"case": 3, "mode": "full", "bytes_estimate": 6665, "available": 4, "input_tokens": 1199, "output_tokens": 139, "correct": 4, "failure": null}
+{"case": 3, "mode": "window", "bytes_estimate": 1331, "available": 1, "input_tokens": 261, "output_tokens": 148, "correct": 1, "failure": null}
+{"case": 3, "mode": "summary", "bytes_estimate": 387, "available": 3, "input_tokens": 107, "output_tokens": 211, "correct": 3, "failure": null}
